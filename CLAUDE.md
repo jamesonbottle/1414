@@ -29,7 +29,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 - Language - Kotlin 2.5.0, JVM target 17 (CI runs JDK 21)
 - Build - AGP 9.5.3 with built-in Kotlin (no kotlin-android plugin), Gradle 9.6.1 wrapper, version catalog
-- SDK - minSdk 34, compileSdk and targetSdk 37 (Android 17)
+- SDK - minSdk 34, targetSdk 37 (Android 17), compileSdk 37.1 (Compose 1.13.1 requires 37.1 or later)
 - UI - Jetpack Compose + Material3 (BOM 2026.12.00), single Activity
 - Async - kotlinx.coroutines
 - App id - `io.github.jamesonbottle.screenshare`; singletons live in `App`
