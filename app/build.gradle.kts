@@ -40,4 +40,5 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.org.json) // android.jar's org.json stubs throw in JVM unit tests
 }

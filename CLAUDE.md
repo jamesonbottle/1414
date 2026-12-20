@@ -6,9 +6,9 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 ## Status (update every session)
 
 - State - M1 code and tests written; every other .kt file is still an empty placeholder; CI is red until the rest lands (expected)
-- Untested - Gradle and manifest files were written without an Android SDK; first CI run may need fixes. M1 FrameCodec and PairingCode tests ran green on a plain JVM (17 tests, Kotlin 2.0.21 compiler from the Gradle distribution); HelloMessage JSON (toJson, parse) never ran, only its constructor checks
-- Next - confirm M1 green on CI, add HelloMessageTest (needs `testImplementation` of org.json: android.jar stubs throw in unit tests; look the version up on Maven Central, do not recall it), tick M1, then M2
-- [ ] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (written; pairing vectors cross-checked in Python and in the Windows repo's tests)
+- Untested - no Android SDK in the authoring sandbox, CI is the only runner; Gradle and manifest files are unproven beyond one CI run (it compiled main and tests). Test step has never run on CI: the old single `lintDebug testDebugUnitTest assembleDebug` command aborted in lint first (MissingClass `.App`, expected). FrameCodec and PairingCode tests ran green on a plain JVM earlier (17 tests); HelloMessageTest (new) has not run anywhere
+- Next - read the CI Test step on this branch, fix until green, tick M1, then M2
+- [ ] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (written, awaiting green CI; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [ ] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev
 - [ ] M3 Discovery - PcDiscovery via NsdManager; Permissions
 - [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder; video plays on PC
@@ -56,6 +56,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Discovery - NsdManager discoverServices + ServiceInfoCallback - third-party mDNS; manual IP only as dev fallback
 - Local network - ACCESS_LOCAL_NETWORK runtime permission (enforced for targetSdk 37; covers raw sockets and NsdManager) - none
 - JSON - org.json (platform) - kotlinx.serialization
+- JSON in unit tests - org.json:json as testImplementation (version looked up on Maven Central) - Robolectric (heavy); unitTests.isReturnDefaultValues (stubs return null and hide failures)
 - Backpressure - coroutines Channel - custom queue
 - Notification - NotificationManager channel for the foreground service - none
 - Pairing - 6-digit code shown on both screens, nothing persisted - saved pairing (later)
@@ -88,7 +89,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - gradle/wrapper/gradle-wrapper.properties - Gradle 9.6.1 with SHA-256 pin
 - gradle/wrapper/gradle-wrapper.jar, gradlew, gradlew.bat - Gradle wrapper (checksum-verified)
 - docs/PROTOCOL.md - wire spec shared with 1313
-- .github/workflows/ci.yml - ubuntu-latest: lint, unit tests, assembleDebug, upload APK
+- .github/workflows/ci.yml - ubuntu-latest: Test, Lint, Assemble as separate steps (each runs even if an earlier one failed), upload APK
 
 ### app (single module)
 
@@ -116,7 +117,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/FrameType.kt - frame type constants from PROTOCOL.md
 - protocol/Frame.kt - one decoded frame: type and payload
 - protocol/FrameCodec.kt - reads and writes frames on streams (DataInputStream, DataOutputStream); enforces 8 MiB cap; read returns null on a clean close, EOFException inside a frame, ProtocolException on unknown type or oversize; blocking
-- protocol/HelloMessage.kt - Hello class with org.json (de)serialize; constructor enforces the PROTOCOL.md limits; `create` makes a random 16-byte nonce; `input` flag
+- protocol/HelloMessage.kt - Hello class with org.json (de)serialize; constructor enforces the PROTOCOL.md limits; `parse` checks JSON types itself and takes only ASCII hex for the nonce; `create` makes a random 16-byte nonce; `input` flag
 - protocol/InputMessage.kt - sealed Pointer, Scroll, Nav; decode from frame payload (u16 and i16 big-endian); rejects wrong length
 - protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
 - ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers
@@ -129,6 +130,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 
 - protocol/FrameCodecTest.kt - round trip, byte layout, oversize, truncated, unknown type
 - protocol/PairingCodeTest.kt - PROTOCOL.md test vector, other cert, leading zeros, wrong lengths
+- protocol/HelloMessageTest.kt - mirrors the Windows HelloMessageTests: spec shape, round trip, lowercase nonce, input default, limits, every invalid field (string-typed numbers, wrapped Long, full-width nonce digits), non-object JSON, constructor limits
 - protocol/InputMessageTest.kt - decode each type, extreme coordinates, wrong length, unknown action
 - net/PcDiscoveryTest.kt - TXT `tls`: `1`, `0`, absent, junk, empty → only explicit `0` is plaintext
 - net/StreamSenderTest.kt - drop-until-IDR behavior (coroutines-test)
@@ -147,5 +149,5 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Local network - without ACCESS_LOCAL_NETWORK (API 37+) TCP connects time out
 - TrustManager - accept-all is deliberate; never ship without the pairing-code check; suppress lint with a comment pointing to PROTOCOL.md
 - SPS and PPS - encoder must prepend them to every IDR; the PC has no separate config frame
-- Unit tests and org.json - the platform stubs in android.jar throw "not mocked"; HelloMessage tests need an org.json test dependency
+- Unit tests and org.json - the platform stubs in android.jar throw "not mocked", so unit tests run the org.json:json library; the device runs the platform JSONObject, which coerces types (getInt("1920") works, getString(5) = "5"); HelloMessage.parse checks types itself so both behave alike
 - Frame writes - FrameCodec.write is one write per frame but not thread-safe; StreamSender must serialize its sends
