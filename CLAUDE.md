@@ -13,6 +13,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [ ] M3 Discovery - PcDiscovery via NsdManager; Permissions
 - [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder; video plays on PC
 - [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states
+- [ ] M6 Input - InputMessage, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch; tests green (needs M2 and M4 first)
 
 ## Rules
 
@@ -38,6 +39,8 @@ Why minSdk 34 - MediaProjection single-use token and foreground-service type rul
 
 MediaProjection → VirtualDisplay → MediaCodec input Surface (H.264) → StreamSender → SSLSocket (TLS 1.3) → PC
 
+Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionController → TouchInjector → InputService (dispatchGesture, performGlobalAction)
+
 ## Commands
 
 - Build - `./gradlew assembleDebug`
@@ -55,6 +58,11 @@ MediaProjection → VirtualDisplay → MediaCodec input Surface (H.264) → Stre
 - Backpressure - coroutines Channel - custom queue
 - Notification - NotificationManager channel for the foreground service - none
 - Pairing - 6-digit code shown on both screens, nothing persisted - saved pairing (later)
+- Input injection - AccessibilityService with canPerformGestures: dispatchGesture for touch, performGlobalAction for Back, Home, Recents - Wi-Fi ADB (needs an adb client on the PC, developer options and wireless debugging on the phone, one shell spawn per event is slow, custom protocol); Instrumentation or INJECT_EVENTS (system-signature permission only)
+- Drag - StrokeDescription.continueStroke chained from onCompleted - one separate tap per Move
+- Input consent - per-session "Allow PC control" switch, default off, plus the service enabled in system settings; Hello `input` = both true - control on whenever the service is enabled
+- Input coordinates - normalized u16 over the video frame - pixel coordinates (would tie the PC to phone resolution)
+- Service handle - `InputService.instance` set in onServiceConnected, cleared in onUnbind (system creates the service, the app cannot) - bound service or broadcast
 
 ## Files (thing - what does)
 
@@ -77,14 +85,17 @@ MediaProjection → VirtualDisplay → MediaCodec input Surface (H.264) → Stre
 ### app (single module)
 
 - app/build.gradle.kts - SDK levels, Compose, dependencies
-- app/src/main/AndroidManifest.xml - permissions (INTERNET, ACCESS_LOCAL_NETWORK, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, POST_NOTIFICATIONS); MainActivity launcher; ScreenCaptureService with type mediaProjection
-- app/src/main/res/values/strings.xml - app name, notification texts
+- app/src/main/AndroidManifest.xml - permissions (INTERNET, ACCESS_LOCAL_NETWORK, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, POST_NOTIFICATIONS); MainActivity launcher; ScreenCaptureService with type mediaProjection; InputService bound by BIND_ACCESSIBILITY_SERVICE
+- app/src/main/res/values/strings.xml - app name, notification texts, input service label and description, control switch texts
+- app/src/main/res/xml/input_service_config.xml - accessibility config: canPerformGestures on, window content off
 
 ### app/src/main/java/io/github/jamesonbottle/screenshare
 
 - App.kt - Application; creates the SessionController singleton
 - session/SessionState.kt - sealed state: Idle, Searching, Connecting, ConfirmCode(code), Streaming, Error(message)
-- session/SessionController.kt - runs one session: connect, Hello, wait Accept or Reject, start service and encoder, stream, stop; exposes StateFlow<SessionState> to UI and service
+- session/SessionController.kt - runs one session: connect, Hello (input flag from switch and service), wait Accept or Reject, start service and encoder, stream, stop; forwards InputMessage to TouchInjector while control is allowed; releases touch on end; exposes StateFlow<SessionState> to UI and service
+- input/InputService.kt - AccessibilityService; holds `instance` while connected; thin wrapper over dispatchGesture and performGlobalAction; no event handling
+- input/TouchInjector.kt - Pointer Down, Move, Up → chained continued strokes (latest Move only); Scroll → one swipe; Nav → global action; scales normalized coords with WindowMetrics; no-op when the service is off
 - capture/ProjectionConsent.kt - Activity Result wrapper around MediaProjectionManager.createScreenCaptureIntent; fresh consent every session
 - capture/ScreenCaptureService.kt - foreground service (type mediaProjection): startForeground first, then getMediaProjection; registers MediaProjection.Callback before createVirtualDisplay; VirtualDisplay renders into the encoder Surface; onStop ends the session
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
@@ -92,14 +103,15 @@ MediaProjection → VirtualDisplay → MediaCodec input Surface (H.264) → Stre
 - encode/VideoEncoder.kt - MediaCodec H.264: createInputSurface, async callback, CBR, no B-frames, IDR every 1 s, KEY_PREPEND_HEADER_TO_SYNC_FRAMES; emits access units; requestKeyframe via PARAMETER_KEY_REQUEST_SYNC_FRAME
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of found PCs
 - net/TlsConnector.kt - SSLSocket TLS 1.3 to the PC; TrustManager skips chain check on purpose and records the leaf cert SHA-256; the pairing code is the authentication
-- net/StreamSender.kt - writes Hello, Video, Bye frames; bounded Channel; drops until next IDR when behind; reads Accept, Reject, RequestKeyframe, Bye
+- net/StreamSender.kt - writes Hello, Video, Bye frames; bounded Channel; drops until next IDR when behind; reads Accept, Reject, RequestKeyframe, Bye; decodes Pointer, Scroll, Nav into a Flow of InputMessage
 - protocol/FrameType.kt - frame type constants from PROTOCOL.md
 - protocol/FrameCodec.kt - reads and writes frames on streams (DataInputStream, DataOutputStream); enforces 8 MiB cap
-- protocol/HelloMessage.kt - Hello data class with org.json (de)serialize; random 16-byte nonce
+- protocol/HelloMessage.kt - Hello data class with org.json (de)serialize; random 16-byte nonce; `input` flag
+- protocol/InputMessage.kt - sealed Pointer, Scroll, Nav; decode from frame payload (u16 and i16 big-endian); rejects wrong length
 - protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
 - ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers
-- ui/MainViewModel.kt - maps SessionState to UI state; start, stop, choose PC
-- ui/MainScreen.kt - PC list, Start and Stop, pairing code display, status
+- ui/MainViewModel.kt - maps SessionState to UI state; start, stop, choose PC; Allow-control switch state; service-enabled check
+- ui/MainScreen.kt - PC list, Start and Stop, pairing code display, status; Allow-control switch; button to Settings.ACTION_ACCESSIBILITY_SETTINGS when the service is off
 - ui/Permissions.kt - runtime requests for POST_NOTIFICATIONS and ACCESS_LOCAL_NETWORK (API 37+ only)
 - ui/theme/Theme.kt - Material3 theme with dynamic color
 
@@ -107,6 +119,7 @@ MediaProjection → VirtualDisplay → MediaCodec input Surface (H.264) → Stre
 
 - protocol/FrameCodecTest.kt - round trip, oversize, truncated
 - protocol/PairingCodeTest.kt - PROTOCOL.md test vector
+- protocol/InputMessageTest.kt - decode each type, extreme coordinates, wrong length, unknown action
 - net/StreamSenderTest.kt - drop-until-IDR behavior (coroutines-test)
 
 ## Gotchas
@@ -114,7 +127,10 @@ MediaProjection → VirtualDisplay → MediaCodec input Surface (H.264) → Stre
 - Projection token - single-use on Android 14+: new consent per session; one createVirtualDisplay per projection; Callback must be registered first
 - Foreground service - startForeground (mediaProjection) must run before getMediaProjection
 - Projection end - screen lock or status-bar chip stop triggers onStop; end the session
-- Rotation - fixed encoder size; the system letterboxes into the Surface (Android 12L+); no resize in v1
+- Rotation - fixed encoder size; the system letterboxes into the Surface (Android 12L+); no resize in v1; input mapping is wrong after rotation too
+- Accessibility service - cannot be enabled from code; user turns it on in Settings > Accessibility; sideloaded APKs first need App info > Allow restricted settings (Android 13+)
+- dispatchGesture - one gesture at a time; keep only the latest Move and send the next segment from onCompleted; on onCancelled drop the stroke and wait for the next Down
+- Stuck touch - on session end, projection stop or control off, finish the open stroke so no finger stays down
 - Local network - without ACCESS_LOCAL_NETWORK (API 37+) TCP connects time out
 - TrustManager - accept-all is deliberate; never ship without the pairing-code check; suppress lint with a comment pointing to PROTOCOL.md
 - SPS and PPS - encoder must prepend them to every IDR; the PC has no separate config frame

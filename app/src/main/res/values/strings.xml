@@ -4,4 +4,8 @@
     <string name="notification_channel_name">Screen sharing</string>
     <string name="notification_title">Sharing your screen</string>
     <string name="notification_stop">Stop</string>
+    <string name="input_service_label">ScreenShare remote control</string>
+    <string name="input_service_description">Lets the paired PC tap, swipe and scroll on this phone while you share your screen. Does not read screen content.</string>
+    <string name="input_allow_control">Allow PC control</string>
+    <string name="input_open_settings">Enable in Accessibility settings</string>
 </resources>
