@@ -5,10 +5,10 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - scaffold only; every .kt file is an empty placeholder; CI is red until code lands (expected)
-- Untested - Gradle and manifest files were written without an Android SDK; first CI run may need fixes
-- Next - M1
-- [ ] M1 Protocol - FrameType, FrameCodec, HelloMessage, PairingCode + tests green
+- State - M1 code and tests written; every other .kt file is still an empty placeholder; CI is red until the rest lands (expected)
+- Untested - Gradle and manifest files were written without an Android SDK; first CI run may need fixes. M1 FrameCodec and PairingCode tests ran green on a plain JVM (17 tests, Kotlin 2.0.21 compiler from the Gradle distribution); HelloMessage JSON (toJson, parse) never ran, only its constructor checks
+- Next - confirm M1 green on CI, add HelloMessageTest (needs `testImplementation` of org.json: android.jar stubs throw in unit tests; look the version up on Maven Central, do not recall it), tick M1, then M2
+- [ ] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (written; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [ ] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev
 - [ ] M3 Discovery - PcDiscovery via NsdManager; Permissions
 - [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder; video plays on PC
@@ -68,6 +68,9 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Plaintext link - plain java.net.Socket in PlainConnector - TLS NULL cipher suite (TLS 1.3 has none)
 - Downgrade guard - plaintext only on explicit TXT `0`, and only after the ConfirmUnencrypted screen - silent fallback; a spoofed mDNS record could otherwise pull the stream
 - Plaintext limits - no pairing code, Hello `input` always false - none
+- Unknown frame type - protocol error (java.net.ProtocolException), close socket (v1 has no optional frames) - skip and continue
+- Protocol errors - java.net.ProtocolException from FrameCodec; EOFException for a cut-off frame - own exception classes
+- Hello limits - fixed in PROTOCOL.md (name 1-64, size 1-8192, fps 1-120, nonce 32 hex); the constructor enforces them - unchecked values
 
 ## Files (thing - what does)
 
@@ -111,8 +114,9 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - net/PlainConnector.kt - plain Socket to the PC with a connect timeout; no cert, so no pairing code; used only behind ConfirmUnencrypted
 - net/StreamSender.kt - writes Hello, Video, Bye frames; bounded Channel; drops until next IDR when behind; reads Accept, Reject, RequestKeyframe, Bye; decodes Pointer, Scroll, Nav into a Flow of InputMessage
 - protocol/FrameType.kt - frame type constants from PROTOCOL.md
-- protocol/FrameCodec.kt - reads and writes frames on streams (DataInputStream, DataOutputStream); enforces 8 MiB cap
-- protocol/HelloMessage.kt - Hello data class with org.json (de)serialize; random 16-byte nonce; `input` flag
+- protocol/Frame.kt - one decoded frame: type and payload
+- protocol/FrameCodec.kt - reads and writes frames on streams (DataInputStream, DataOutputStream); enforces 8 MiB cap; read returns null on a clean close, EOFException inside a frame, ProtocolException on unknown type or oversize; blocking
+- protocol/HelloMessage.kt - Hello class with org.json (de)serialize; constructor enforces the PROTOCOL.md limits; `create` makes a random 16-byte nonce; `input` flag
 - protocol/InputMessage.kt - sealed Pointer, Scroll, Nav; decode from frame payload (u16 and i16 big-endian); rejects wrong length
 - protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
 - ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers
@@ -123,8 +127,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 
 ### app/src/test/java/io/github/jamesonbottle/screenshare
 
-- protocol/FrameCodecTest.kt - round trip, oversize, truncated
-- protocol/PairingCodeTest.kt - PROTOCOL.md test vector
+- protocol/FrameCodecTest.kt - round trip, byte layout, oversize, truncated, unknown type
+- protocol/PairingCodeTest.kt - PROTOCOL.md test vector, other cert, leading zeros, wrong lengths
 - protocol/InputMessageTest.kt - decode each type, extreme coordinates, wrong length, unknown action
 - net/PcDiscoveryTest.kt - TXT `tls`: `1`, `0`, absent, junk, empty → only explicit `0` is plaintext
 - net/StreamSenderTest.kt - drop-until-IDR behavior (coroutines-test)
@@ -143,3 +147,5 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Local network - without ACCESS_LOCAL_NETWORK (API 37+) TCP connects time out
 - TrustManager - accept-all is deliberate; never ship without the pairing-code check; suppress lint with a comment pointing to PROTOCOL.md
 - SPS and PPS - encoder must prepend them to every IDR; the PC has no separate config frame
+- Unit tests and org.json - the platform stubs in android.jar throw "not mocked"; HelloMessage tests need an org.json test dependency
+- Frame writes - FrameCodec.write is one write per frame but not thread-safe; StreamSender must serialize its sends
