@@ -28,6 +28,23 @@ jobs:
       - name: Test
         run: ./gradlew testDebugUnitTest
 
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          total = failed = skipped = 0
+          for path in sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml")):
+              suite = ET.parse(path).getroot()
+              bad = int(suite.get("failures")) + int(suite.get("errors"))
+              total += int(suite.get("tests"))
+              failed += bad
+              skipped += int(suite.get("skipped"))
+              print(f"{suite.get('name')}: {suite.get('tests')} tests, {bad} failed")
+          print(f"TOTAL: {total} tests, {failed} failed, {skipped} skipped")
+          PY
+
       - name: Lint
         if: ${{ !cancelled() }}
         run: ./gradlew lintDebug

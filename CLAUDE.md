@@ -89,7 +89,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - gradle/wrapper/gradle-wrapper.properties - Gradle 9.6.1 with SHA-256 pin
 - gradle/wrapper/gradle-wrapper.jar, gradlew, gradlew.bat - Gradle wrapper (checksum-verified)
 - docs/PROTOCOL.md - wire spec shared with 1313
-- .github/workflows/ci.yml - ubuntu-latest: Test, Lint, Assemble as separate steps (each runs even if an earlier one failed), upload APK
+- .github/workflows/ci.yml - ubuntu-latest: Test, Test summary (per-class counts from the XML results), Lint, Assemble as separate steps (each runs even if an earlier one failed), upload APK
 
 ### app (single module)
 
