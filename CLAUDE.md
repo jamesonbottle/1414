@@ -14,6 +14,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder; video plays on PC
 - [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states
 - [ ] M6 Input - InputMessage, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch; tests green (needs M2 and M4 first)
+- [ ] M7 Encryption toggle - TXT `tls` parse in PcDiscovery, PlainConnector, ConfirmUnencrypted state and screen, Encrypted switch for manual host:port; PcDiscoveryTest green (needs M2 and M3 first)
 
 ## Rules
 
@@ -63,6 +64,10 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Input consent - per-session "Allow PC control" switch, default off, plus the service enabled in system settings; Hello `input` = both true - control on whenever the service is enabled
 - Input coordinates - normalized u16 over the video frame - pixel coordinates (would tie the PC to phone resolution)
 - Service handle - `InputService.instance` set in onServiceConnected, cleared in onUnbind (system creates the service, the app cannot) - bound service or broadcast
+- Encryption toggle - owned by the PC; phone reads TXT `tls` from NsdManager ServiceInfo.attributes and follows it; manual host:port has an Encrypted switch - phone-side switch for discovered PCs (PC listener must know the mode before the first byte)
+- Plaintext link - plain java.net.Socket in PlainConnector - TLS NULL cipher suite (TLS 1.3 has none)
+- Downgrade guard - plaintext only on explicit TXT `0`, and only after the ConfirmUnencrypted screen - silent fallback; a spoofed mDNS record could otherwise pull the stream
+- Plaintext limits - no pairing code, Hello `input` always false - none
 
 ## Files (thing - what does)
 
@@ -86,14 +91,14 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 
 - app/build.gradle.kts - SDK levels, Compose, dependencies
 - app/src/main/AndroidManifest.xml - permissions (INTERNET, ACCESS_LOCAL_NETWORK, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, POST_NOTIFICATIONS); MainActivity launcher; ScreenCaptureService with type mediaProjection; InputService bound by BIND_ACCESSIBILITY_SERVICE
-- app/src/main/res/values/strings.xml - app name, notification texts, input service label and description, control switch texts
+- app/src/main/res/values/strings.xml - app name, notification texts, input service label and description, control switch texts, unencrypted warning texts
 - app/src/main/res/xml/input_service_config.xml - accessibility config: canPerformGestures on, window content off
 
 ### app/src/main/java/io/github/jamesonbottle/screenshare
 
 - App.kt - Application; creates the SessionController singleton
-- session/SessionState.kt - sealed state: Idle, Searching, Connecting, ConfirmCode(code), Streaming, Error(message)
-- session/SessionController.kt - runs one session: connect, Hello (input flag from switch and service), wait Accept or Reject, start service and encoder, stream, stop; forwards InputMessage to TouchInjector while control is allowed; releases touch on end; exposes StateFlow<SessionState> to UI and service
+- session/SessionState.kt - sealed state: Idle, Searching, ConfirmUnencrypted(pc), Connecting, ConfirmCode(code), Streaming(encrypted), Error(message)
+- session/SessionController.kt - runs one session: connect (TlsConnector, or PlainConnector after ConfirmUnencrypted is accepted), Hello (input flag from switch and service; false in plaintext), wait Accept or Reject, start service and encoder, stream, stop; forwards InputMessage to TouchInjector while control is allowed; releases touch on end; exposes StateFlow<SessionState> to UI and service
 - input/InputService.kt - AccessibilityService; holds `instance` while connected; thin wrapper over dispatchGesture and performGlobalAction; no event handling
 - input/TouchInjector.kt - Pointer Down, Move, Up → chained continued strokes (latest Move only); Scroll → one swipe; Nav → global action; scales normalized coords with WindowMetrics; no-op when the service is off
 - capture/ProjectionConsent.kt - Activity Result wrapper around MediaProjectionManager.createScreenCaptureIntent; fresh consent every session
@@ -101,8 +106,9 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
 - encode/EncoderConfig.kt - size, fps, bitrate from device WindowMetrics; fixed for the session
 - encode/VideoEncoder.kt - MediaCodec H.264: createInputSurface, async callback, CBR, no B-frames, IDR every 1 s, KEY_PREPEND_HEADER_TO_SYNC_FRAMES; emits access units; requestKeyframe via PARAMETER_KEY_REQUEST_SYNC_FRAME
-- net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of found PCs
+- net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of found PCs with `encrypted` from TXT `tls` (only an explicit `0` means plaintext; absent or junk = encrypted)
 - net/TlsConnector.kt - SSLSocket TLS 1.3 to the PC; TrustManager skips chain check on purpose and records the leaf cert SHA-256; the pairing code is the authentication
+- net/PlainConnector.kt - plain Socket to the PC with a connect timeout; no cert, so no pairing code; used only behind ConfirmUnencrypted
 - net/StreamSender.kt - writes Hello, Video, Bye frames; bounded Channel; drops until next IDR when behind; reads Accept, Reject, RequestKeyframe, Bye; decodes Pointer, Scroll, Nav into a Flow of InputMessage
 - protocol/FrameType.kt - frame type constants from PROTOCOL.md
 - protocol/FrameCodec.kt - reads and writes frames on streams (DataInputStream, DataOutputStream); enforces 8 MiB cap
@@ -110,8 +116,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/InputMessage.kt - sealed Pointer, Scroll, Nav; decode from frame payload (u16 and i16 big-endian); rejects wrong length
 - protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
 - ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers
-- ui/MainViewModel.kt - maps SessionState to UI state; start, stop, choose PC; Allow-control switch state; service-enabled check
-- ui/MainScreen.kt - PC list, Start and Stop, pairing code display, status; Allow-control switch; button to Settings.ACTION_ACCESSIBILITY_SETTINGS when the service is off
+- ui/MainViewModel.kt - maps SessionState to UI state; start, stop, choose PC; Allow-control switch state; service-enabled check; Encrypted switch state for manual host:port, default on
+- ui/MainScreen.kt - PC list, Start and Stop, pairing code display, status; Allow-control switch; button to Settings.ACTION_ACCESSIBILITY_SETTINGS when the service is off; ConfirmUnencrypted dialog (Cancel, Connect anyway); Unencrypted badge while streaming plaintext; Encrypted switch on the manual host:port field
 - ui/Permissions.kt - runtime requests for POST_NOTIFICATIONS and ACCESS_LOCAL_NETWORK (API 37+ only)
 - ui/theme/Theme.kt - Material3 theme with dynamic color
 
@@ -120,6 +126,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/FrameCodecTest.kt - round trip, oversize, truncated
 - protocol/PairingCodeTest.kt - PROTOCOL.md test vector
 - protocol/InputMessageTest.kt - decode each type, extreme coordinates, wrong length, unknown action
+- net/PcDiscoveryTest.kt - TXT `tls`: `1`, `0`, absent, junk, empty → only explicit `0` is plaintext
 - net/StreamSenderTest.kt - drop-until-IDR behavior (coroutines-test)
 
 ## Gotchas
@@ -131,6 +138,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Accessibility service - cannot be enabled from code; user turns it on in Settings > Accessibility; sideloaded APKs first need App info > Allow restricted settings (Android 13+)
 - dispatchGesture - one gesture at a time; keep only the latest Move and send the next segment from onCompleted; on onCancelled drop the stroke and wait for the next Down
 - Stuck touch - on session end, projection stop or control off, finish the open stroke so no finger stays down
+- TXT attributes - ServiceInfo.attributes values are nullable byte arrays; parse as UTF-8 and trim; the record can change, so re-read it from the ServiceInfoCallback
+- Plaintext - anyone on the LAN can watch the stream or answer as the PC; never auto-connect; ConfirmUnencrypted every time
 - Local network - without ACCESS_LOCAL_NETWORK (API 37+) TCP connects time out
 - TrustManager - accept-all is deliberate; never ship without the pairing-code check; suppress lint with a comment pointing to PROTOCOL.md
 - SPS and PPS - encoder must prepend them to every IDR; the PC has no separate config frame
