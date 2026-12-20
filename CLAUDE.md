@@ -5,10 +5,10 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 code and tests written; every other .kt file is still an empty placeholder; CI is red until the rest lands (expected)
-- Untested - no Android SDK in the authoring sandbox, CI is the only runner; Gradle and manifest files are unproven beyond one CI run (it compiled main and tests). Test step has never run on CI: the old single `lintDebug testDebugUnitTest assembleDebug` command aborted in lint first (MissingClass `.App`, expected). FrameCodec and PairingCode tests ran green on a plain JVM earlier (17 tests); HelloMessageTest (new) has not run anywhere
-- Next - read the CI Test step on this branch, fix until green, tick M1, then M2
-- [ ] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (written, awaiting green CI; pairing vectors cross-checked in Python and in the Windows repo's tests)
+- State - M1 green on CI (31 tests); every other .kt file is still an empty placeholder; CI stays red at Lint until the rest lands (expected: MissingClass `.App`); Test and Assemble steps are green
+- Untested - no Android SDK in the authoring sandbox, CI is the only runner; manifest and Compose setup are proven only as far as `assembleDebug` compiling empty placeholders; nothing has run on a device
+- Next - M2 Session (branch m2-session, stacked on m1-protocol); PC side is 1313 M2, already green
+- [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [ ] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev
 - [ ] M3 Discovery - PcDiscovery via NsdManager; Permissions
 - [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder; video plays on PC
