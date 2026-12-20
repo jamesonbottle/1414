@@ -1,0 +1,10 @@
+# ScreenShare Sender
+
+Android half of a local screen share: Android phone → Windows PC over the regular LAN.
+
+- What - captures the screen, encodes H.264, sends it to the PC
+- Receiver - https://github.com/jamesonbottle/1313
+- Requires - Android 14+ (minSdk 34), JDK 17+
+- Build and test - CLAUDE.md > Commands
+- File map and decisions - CLAUDE.md
+- Wire spec - docs/PROTOCOL.md

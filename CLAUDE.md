@@ -1,0 +1,120 @@
+# ScreenShare Sender (Android) - CLAUDE.md
+
+Sender half of a local screen share: Android phone → Windows PC over the regular LAN (TCP + TLS). Not Miracast.
+Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (identical in both repos; edit both together).
+
+## Status (update every session)
+
+- State - scaffold only; every .kt file is an empty placeholder; CI is red until code lands (expected)
+- Untested - Gradle and manifest files were written without an Android SDK; first CI run may need fixes
+- Next - M1
+- [ ] M1 Protocol - FrameType, FrameCodec, HelloMessage, PairingCode + tests green
+- [ ] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev
+- [ ] M3 Discovery - PcDiscovery via NsdManager; Permissions
+- [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder; video plays on PC
+- [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states
+
+## Rules
+
+- Platform first - before writing any file, check whether Android or Jetpack already ships the thing; log the choice under Decisions
+- One file = one thing; small files; no DI framework; no logging framework (use `Log`)
+- Docs style - "thing - what does"; no prose
+- Any file added, moved, removed or redefined → update Files below in the same commit
+- Versions - change only in `gradle/libs.versions.toml`; look them up, never recall from memory
+- Wrapper - `gradlew` and the jar come from the Gradle repo tag; update via `./gradlew wrapper --gradle-version X`
+
+## Stack
+
+- Language - Kotlin 2.5.0, JVM target 17 (CI runs JDK 21)
+- Build - AGP 9.5.3 with built-in Kotlin (no kotlin-android plugin), Gradle 9.6.1 wrapper, version catalog
+- SDK - minSdk 34, compileSdk and targetSdk 37 (Android 17)
+- UI - Jetpack Compose + Material3 (BOM 2026.12.00), single Activity
+- Async - kotlinx.coroutines
+- App id - `io.github.jamesonbottle.screenshare`; singletons live in `App`
+
+Why minSdk 34 - MediaProjection single-use token and foreground-service type rules then hold on every supported device, and NsdManager.ServiceInfoCallback exists.
+
+## Pipeline
+
+MediaProjection → VirtualDisplay → MediaCodec input Surface (H.264) → StreamSender → SSLSocket (TLS 1.3) → PC
+
+## Commands
+
+- Build - `./gradlew assembleDebug`
+- Test - `./gradlew testDebugUnitTest`
+- Lint - `./gradlew lintDebug`
+
+## Decisions (need - used - rejected)
+
+- Capture - MediaProjection + VirtualDisplay in a foreground service of type mediaProjection - ImageReader (raw frames, needs own encoding); MediaRecorder (writes files, not a stream)
+- Encode - MediaCodec H.264 with input Surface (hardware) - software encoders, third-party libs
+- Connection - SSLSocket, TLS 1.3 - Miracast (user requires regular connection; Android has no public sender API beyond opening Settings.ACTION_CAST_SETTINGS)
+- Discovery - NsdManager discoverServices + ServiceInfoCallback - third-party mDNS; manual IP only as dev fallback
+- Local network - ACCESS_LOCAL_NETWORK runtime permission (enforced for targetSdk 37; covers raw sockets and NsdManager) - none
+- JSON - org.json (platform) - kotlinx.serialization
+- Backpressure - coroutines Channel - custom queue
+- Notification - NotificationManager channel for the foreground service - none
+- Pairing - 6-digit code shown on both screens, nothing persisted - saved pairing (later)
+
+## Files (thing - what does)
+
+### Root
+
+- CLAUDE.md - this file; resume point for any session
+- README.md - one-screen intro
+- .gitignore - ignores build output, IDE files, local.properties
+- .gitattributes - LF for gradlew, CRLF for .bat, jar as binary
+- .editorconfig - LF, 4-space Kotlin, 2-space XML and TOML
+- settings.gradle.kts - plugin and dependency repositories, includes `:app`
+- build.gradle.kts - root plugin aliases, `apply false`
+- gradle.properties - JVM args, build cache, configuration cache
+- gradle/libs.versions.toml - every dependency and plugin version
+- gradle/wrapper/gradle-wrapper.properties - Gradle 9.6.1 with SHA-256 pin
+- gradle/wrapper/gradle-wrapper.jar, gradlew, gradlew.bat - Gradle wrapper (checksum-verified)
+- docs/PROTOCOL.md - wire spec shared with 1313
+- .github/workflows/ci.yml - ubuntu-latest: lint, unit tests, assembleDebug, upload APK
+
+### app (single module)
+
+- app/build.gradle.kts - SDK levels, Compose, dependencies
+- app/src/main/AndroidManifest.xml - permissions (INTERNET, ACCESS_LOCAL_NETWORK, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, POST_NOTIFICATIONS); MainActivity launcher; ScreenCaptureService with type mediaProjection
+- app/src/main/res/values/strings.xml - app name, notification texts
+
+### app/src/main/java/io/github/jamesonbottle/screenshare
+
+- App.kt - Application; creates the SessionController singleton
+- session/SessionState.kt - sealed state: Idle, Searching, Connecting, ConfirmCode(code), Streaming, Error(message)
+- session/SessionController.kt - runs one session: connect, Hello, wait Accept or Reject, start service and encoder, stream, stop; exposes StateFlow<SessionState> to UI and service
+- capture/ProjectionConsent.kt - Activity Result wrapper around MediaProjectionManager.createScreenCaptureIntent; fresh consent every session
+- capture/ScreenCaptureService.kt - foreground service (type mediaProjection): startForeground first, then getMediaProjection; registers MediaProjection.Callback before createVirtualDisplay; VirtualDisplay renders into the encoder Surface; onStop ends the session
+- capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
+- encode/EncoderConfig.kt - size, fps, bitrate from device WindowMetrics; fixed for the session
+- encode/VideoEncoder.kt - MediaCodec H.264: createInputSurface, async callback, CBR, no B-frames, IDR every 1 s, KEY_PREPEND_HEADER_TO_SYNC_FRAMES; emits access units; requestKeyframe via PARAMETER_KEY_REQUEST_SYNC_FRAME
+- net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of found PCs
+- net/TlsConnector.kt - SSLSocket TLS 1.3 to the PC; TrustManager skips chain check on purpose and records the leaf cert SHA-256; the pairing code is the authentication
+- net/StreamSender.kt - writes Hello, Video, Bye frames; bounded Channel; drops until next IDR when behind; reads Accept, Reject, RequestKeyframe, Bye
+- protocol/FrameType.kt - frame type constants from PROTOCOL.md
+- protocol/FrameCodec.kt - reads and writes frames on streams (DataInputStream, DataOutputStream); enforces 8 MiB cap
+- protocol/HelloMessage.kt - Hello data class with org.json (de)serialize; random 16-byte nonce
+- protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
+- ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers
+- ui/MainViewModel.kt - maps SessionState to UI state; start, stop, choose PC
+- ui/MainScreen.kt - PC list, Start and Stop, pairing code display, status
+- ui/Permissions.kt - runtime requests for POST_NOTIFICATIONS and ACCESS_LOCAL_NETWORK (API 37+ only)
+- ui/theme/Theme.kt - Material3 theme with dynamic color
+
+### app/src/test/java/io/github/jamesonbottle/screenshare
+
+- protocol/FrameCodecTest.kt - round trip, oversize, truncated
+- protocol/PairingCodeTest.kt - PROTOCOL.md test vector
+- net/StreamSenderTest.kt - drop-until-IDR behavior (coroutines-test)
+
+## Gotchas
+
+- Projection token - single-use on Android 14+: new consent per session; one createVirtualDisplay per projection; Callback must be registered first
+- Foreground service - startForeground (mediaProjection) must run before getMediaProjection
+- Projection end - screen lock or status-bar chip stop triggers onStop; end the session
+- Rotation - fixed encoder size; the system letterboxes into the Surface (Android 12L+); no resize in v1
+- Local network - without ACCESS_LOCAL_NETWORK (API 37+) TCP connects time out
+- TrustManager - accept-all is deliberate; never ship without the pairing-code check; suppress lint with a comment pointing to PROTOCOL.md
+- SPS and PPS - encoder must prepend them to every IDR; the PC has no separate config frame
