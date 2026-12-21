@@ -5,13 +5,13 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1, M2 green on CI, M3 code too (36 tests; lint and assemble pass); capture, encode, input and plaintext files are still empty placeholders
-- Untested - no Android SDK in the authoring sandbox, CI is the only Android build; nothing has run on a device; no end-to-end run with the PC
-- Next - check M3 on devices (phone lists the PC, code matches, Allow); then M4 Capture (PC side is 1313 M4)
+- State - M3 works on devices; M4 code done, CI green (38 tests); input and plaintext files are still empty placeholders
+- Untested - capture and encoder have never run on a device; no Android SDK in the authoring sandbox, CI is the only Android build
+- Next - check M4 on devices; then M5 (PC side is 1313 M5)
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
-- [ ] M3 Discovery - PcDiscovery, PC list, permission written; tick after the phone finds the PC
-- [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder; video plays on PC
+- [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
+- [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder, CaptureNotification written; tick after video plays on the PC
 - [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states
 - [ ] M6 Input - InputMessage, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch; tests green (needs M2 and M4 first)
 - [ ] M7 Encryption toggle - TXT `tls` parse in PcDiscovery, PlainConnector, ConfirmUnencrypted state and screen, Encrypted switch for manual host:port; PcDiscoveryTest green (needs M2 and M3 first)
@@ -101,16 +101,17 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 
 ### app/src/main/java/io/github/jamesonbottle/screenshare
 
-- App.kt - Application; creates the SessionController singleton and builds Hello (size from WindowMetrics, 30 fps; moves to EncoderConfig in M4)
+- App.kt - Application; creates the SessionController singleton; builds a CaptureSource per consent (EncoderConfig, Hello, service start)
 - session/SessionState.kt - sealed state: Idle, Connecting, ConfirmCode(code), Streaming(encrypted), Error(message). M7 adds ConfirmUnencrypted(pc)
-- session/SessionController.kt - runs one session: TlsConnector, Hello, pairing code, wait Accept or Reject, stream until Bye, close or stop; exposes StateFlow<SessionState>. M4 starts service and encoder; M6 forwards input; M7 adds PlainConnector
+- session/SessionController.kt - runs one session: TlsConnector, Hello, pairing code, wait Accept or Reject, start capture, send video until Bye, close, capture end or stop; closes sockets on the IO dispatcher; exposes StateFlow<SessionState>. M6 forwards input; M7 adds PlainConnector
 - input/InputService.kt - AccessibilityService; holds `instance` while connected; thin wrapper over dispatchGesture and performGlobalAction; no event handling
 - input/TouchInjector.kt - Pointer Down, Move, Up → chained continued strokes (latest Move only); Scroll → one swipe; Nav → global action; scales normalized coords with WindowMetrics; no-op when the service is off
-- capture/ProjectionConsent.kt - Activity Result wrapper around MediaProjectionManager.createScreenCaptureIntent; fresh consent every session
-- capture/ScreenCaptureService.kt - foreground service (type mediaProjection): startForeground first, then getMediaProjection; registers MediaProjection.Callback before createVirtualDisplay; VirtualDisplay renders into the encoder Surface; onStop ends the session
+- capture/Capture.kt - CaptureSource, CaptureSink, Capture: the seam between SessionController and screen capture
+- capture/ProjectionConsent.kt - asks POST_NOTIFICATIONS, then MediaProjection consent, before connecting; fresh every session
+- capture/ScreenCaptureService.kt - foreground service (type mediaProjection), started after Accept: startForeground first, then getMediaProjection, callback, VideoEncoder, VirtualDisplay; notification Stop and projection onStop end the session
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
-- encode/EncoderConfig.kt - size, fps, bitrate from device WindowMetrics; fixed for the session
-- encode/VideoEncoder.kt - MediaCodec H.264: createInputSurface, async callback, CBR, no B-frames, IDR every 1 s, KEY_PREPEND_HEADER_TO_SYNC_FRAMES; emits access units; requestKeyframe via PARAMETER_KEY_REQUEST_SYNC_FRAME
+- encode/EncoderConfig.kt - size (long side 1920 at most, multiples of 16), 30 fps, bitrate 2-12 Mbit/s
+- encode/VideoEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, repeats still frames, SPS and PPS before every IDR; requestKeyframe
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list with `encrypted` from TXT `tls` (only an explicit `0` means plaintext; absent or junk = encrypted)
 - net/TlsConnector.kt - SSLSocket TLS 1.3 over a caller-owned Socket; TrustManager skips chain check on purpose; returns the leaf cert SHA-256; the pairing code is the authentication
 - net/PlainConnector.kt - plain Socket to the PC with a connect timeout; no cert, so no pairing code; used only behind ConfirmUnencrypted
@@ -124,7 +125,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers
 - ui/MainViewModel.kt - exposes SessionState and the found PCs (discovery runs only after permission and while the screen is visible); start and stop. M6 Allow-control switch; M7 Encrypted switch
 - ui/MainScreen.kt - PC list (unencrypted PCs disabled until M7), host and port fields, Start and Stop, pairing code, status. M6 control switch and accessibility button; M7 unencrypted dialog, badge, switch
-- ui/Permissions.kt - runtime request for ACCESS_LOCAL_NETWORK (API 37+ only), asked at launch and on Start. M5 adds POST_NOTIFICATIONS
+- ui/Permissions.kt - runtime request for ACCESS_LOCAL_NETWORK (API 37+ only), asked at launch and on Start
 - ui/theme/Theme.kt - Material3 theme with dynamic color
 
 ### app/src/test/java/io/github/jamesonbottle/screenshare
@@ -135,10 +136,12 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/InputMessageTest.kt - decode each type, extreme coordinates, wrong length, unknown action
 - net/PcDiscoveryTest.kt - TXT `tls`: `1`, `0`, absent, junk, empty → only explicit `0` is plaintext
 - net/StreamSenderTest.kt - drop-until-IDR, Accept or Reject, unexpected frames
+- encode/EncoderConfigTest.kt - scaling, alignment, bitrate limits
 
 ## Gotchas
 
 - Projection token - single-use on Android 14+: new consent per session; one createVirtualDisplay per projection; Callback must be registered first
+- Service start - happens at Accept; if the app is in the background then, Android may refuse it and the session ends with an error
 - Foreground service - startForeground (mediaProjection) must run before getMediaProjection
 - Projection end - screen lock or status-bar chip stop triggers onStop; end the session
 - Rotation - fixed encoder size; the system letterboxes into the Surface (Android 12L+); no resize in v1; input mapping is wrong after rotation too
