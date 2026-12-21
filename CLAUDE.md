@@ -12,7 +12,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
 - [x] M4 Capture - rewritten 2026-12-22 (ProjectionConsent, ScreenCaptureService, CaptureTicket, ScreenMirror, ScreenEncoder, AccessUnits); CI green (run 50915700536); never run on a device
-- [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states all in the code; tick after a device check
+- [ ] M5 Polish - rewritten 2026-12-22 (StreamSender, VideoQueue: keyframe request on drop, Bye, link errors); notification Stop and error states kept; tick after a device check
 - [ ] M6 Input - InputMessage, InputSink, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch written; tick after a device check
 - [ ] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; tick after a device check
 - [ ] M8 Video stats - not started; plan: stats on the phone screen while streaming: encoder in use (MediaCodec.codecInfo name, hardware or software), resolution, target and actual bitrate, fps captured and sent, frames dropped by StreamSender when the channel is full, keyframe requests received, send queue depth; stays on `main` (not debug); platform check first - MediaCodec.getMetrics, getOutputFormat, MediaCodecInfo flags, before writing a counter; PC side is 1313 M8
@@ -125,7 +125,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list with `encrypted` from TXT `tls` (only an explicit `0` means plaintext; absent or junk = encrypted)
 - net/TlsConnector.kt - SSLSocket TLS 1.3 over a caller-owned Socket; TrustManager skips chain check on purpose; returns the leaf cert SHA-256; the pairing code is the authentication
 - net/PlainConnector.kt - plain Socket to the PC with a connect timeout; no cert, so no pairing code; used only behind ConfirmUnencrypted
-- net/StreamSender.kt - writes Hello, Video, Bye frames; bounded Channel; starts at an IDR and drops until the next one when full; reads Accept, Reject, RequestKeyframe, Bye; decodes 07-09 with InputMessage.decode and passes them to onInput (a malformed one is a protocol error)
+- net/VideoQueue.kt - bounded video payloads: starts at an IDR, drops until the next one when full, reports the first drop (keyframe request)
+- net/StreamSender.kt - writes Hello, Video (from VideoQueue), Bye frames, nothing after Bye; a failure either way closes the link and is thrown; reads Accept, Reject, RequestKeyframe, Bye; decodes 07-09 with InputMessage.decode and passes them to onInput (a malformed one is a protocol error)
 - protocol/FrameType.kt - frame type constants from PROTOCOL.md
 - protocol/Frame.kt - one decoded frame: type and payload
 - protocol/FrameCodec.kt - reads and writes frames on streams (DataInputStream, DataOutputStream); enforces 8 MiB cap; read returns null on a clean close, EOFException inside a frame, ProtocolException on unknown type or oversize; blocking
@@ -145,7 +146,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/HelloMessageTest.kt - mirrors the Windows HelloMessageTests: spec shape, round trip, lowercase nonce, input default, limits, every invalid field (string-typed numbers, wrapped Long, full-width nonce digits), non-object JSON, constructor limits
 - protocol/InputMessageTest.kt - decode each type, extreme coordinates, signed dy, wrong length, unknown action (TouchInjector is untested: it needs a device)
 - net/PcDiscoveryTest.kt - TXT `tls`: `1`, `0`, absent, junk, empty → only explicit `0` is plaintext
-- net/StreamSenderTest.kt - drop-until-IDR, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
+- net/StreamSenderTest.kt - drop-until-IDR, write failure, silence after Bye, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
 - encode/EncoderConfigTest.kt - scaling, alignment, bitrate limits
 - encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output
 

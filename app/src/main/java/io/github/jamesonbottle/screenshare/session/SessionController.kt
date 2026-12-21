@@ -7,6 +7,7 @@ import io.github.jamesonbottle.screenshare.input.InputSink
 import io.github.jamesonbottle.screenshare.net.PlainConnector
 import io.github.jamesonbottle.screenshare.net.StreamSender
 import io.github.jamesonbottle.screenshare.net.TlsConnector
+import io.github.jamesonbottle.screenshare.net.VideoOffer
 import io.github.jamesonbottle.screenshare.protocol.InputMessage
 import io.github.jamesonbottle.screenshare.protocol.PairingCode
 import kotlinx.coroutines.CompletableDeferred
@@ -151,13 +152,9 @@ class SessionController(
     ): SessionState {
         if (session.stopped) return SessionState.Idle
         val ended = CompletableDeferred<String?>()
-        var dropping = false // encoder thread only
         val capture = source.start(object : CaptureSink {
             override fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray) {
-                val sent = sender.offerVideo(ptsUs, accessUnit)
-                // One keyframe request per drop, not one per dropped frame.
-                if (!sent && !dropping) session.capture?.requestKeyframe()
-                dropping = !sent
+                if (sender.offerVideo(ptsUs, accessUnit) == VideoOffer.BROKE_CHAIN) session.capture?.requestKeyframe()
             }
 
             override fun onEnded(error: String?) {

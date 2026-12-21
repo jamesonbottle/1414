@@ -7,17 +7,16 @@ import io.github.jamesonbottle.screenshare.protocol.InputMessage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ProtocolException
-import java.nio.ByteBuffer
 
 // One connection, phone side. The owner closes the socket; that also ends any blocked read or write.
 class StreamSender(
@@ -29,8 +28,8 @@ class StreamSender(
     private val input = DataInputStream(input)
     private val output = DataOutputStream(output)
     private val writeLock = Any()
-    private val video = Channel<ByteArray>(capacity)
-    private var waitingForIdr = true
+    private val video = VideoQueue(capacity)
+    private var byeSent = false // guarded by writeLock
 
     suspend fun sendHello(hello: HelloMessage) = withContext(io) { write(FrameType.HELLO, hello.toJson()) }
 
@@ -46,33 +45,42 @@ class StreamSender(
 
     // Writes queued video and reads the PC until it sends Bye or closes. Call after Accept.
     // Control frames are decoded here (IO thread) and handed to onInput; a malformed one ends the session.
-    suspend fun run(onKeyframeRequest: () -> Unit, onInput: (InputMessage) -> Unit = {}) = coroutineScope {
+    // A failure in either direction closes the connection, which releases the other, and is thrown.
+    suspend fun run(onKeyframeRequest: () -> Unit, onInput: (InputMessage) -> Unit = {}): Unit = coroutineScope {
+        var writeError: IOException? = null
         val writer = launch(io) {
-            for (payload in video) write(FrameType.VIDEO, payload)
+            try {
+                for (payload in video.payloads) write(FrameType.VIDEO, payload)
+            } catch (e: IOException) {
+                writeError = e
+                disconnect()
+            }
         }
-        withContext(io) { readLoop(onKeyframeRequest, onInput) }
+        val saidBye = try {
+            withContext(io) { readLoop(onKeyframeRequest, onInput) }
+        } catch (e: IOException) {
+            disconnect()
+            writer.cancelAndJoin()
+            throw writeError ?: e
+        }
         writer.cancelAndJoin()
+        // After the PC's Bye a failed write is expected: it has stopped listening.
+        if (!saidBye) writeError?.let { throw it }
     }
 
-    // Never blocks. false = dropped; the caller then asks the encoder for a keyframe.
-    // After a drop everything is discarded until the next IDR, so the PC never gets a broken chain.
-    @Synchronized
-    fun offerVideo(ptsUs: Long, accessUnit: ByteArray): Boolean {
-        if (waitingForIdr && !isIdr(accessUnit)) return false
-        val payload = ByteBuffer.allocate(8 + accessUnit.size).putLong(ptsUs).put(accessUnit).array()
-        val queued = video.trySend(payload).isSuccess
-        waitingForIdr = !queued
-        return queued
-    }
+    // Never blocks. Any thread.
+    fun offerVideo(ptsUs: Long, accessUnit: ByteArray): VideoOffer = video.offer(ptsUs, accessUnit)
 
+    // Nothing is written after Bye.
     suspend fun sayBye() = withContext(io) { write(FrameType.BYE) }
 
-    private fun readLoop(onKeyframeRequest: () -> Unit, onInput: (InputMessage) -> Unit) {
+    // true = ended by Bye, false = the PC closed.
+    private fun readLoop(onKeyframeRequest: () -> Unit, onInput: (InputMessage) -> Unit): Boolean {
         while (true) {
-            val frame = FrameCodec.read(input) ?: return
+            val frame = FrameCodec.read(input) ?: return false
             when (frame.type) {
                 FrameType.REQUEST_KEYFRAME -> onKeyframeRequest()
-                FrameType.BYE -> return
+                FrameType.BYE -> return true
                 FrameType.POINTER, FrameType.SCROLL, FrameType.NAV ->
                     onInput(InputMessage.decode(frame.type, frame.payload))
                 else -> throw ProtocolException("Unexpected frame ${frame.type} from the PC")
@@ -81,18 +89,15 @@ class StreamSender(
     }
 
     private fun write(type: Int, payload: ByteArray = ByteArray(0)) {
-        synchronized(writeLock) { FrameCodec.write(output, type, payload) }
+        synchronized(writeLock) {
+            if (byeSent) return
+            FrameCodec.write(output, type, payload)
+            byeSent = type == FrameType.BYE
+        }
     }
 
-    // Annex B: look for a 00 00 01 start code followed by NAL type 5.
-    private fun isIdr(data: ByteArray): Boolean {
-        for (i in 0..data.size - 4) {
-            if (data[i] == 0.toByte() && data[i + 1] == 0.toByte() && data[i + 2] == 1.toByte() &&
-                data[i + 3].toInt() and 0x1F == 5
-            ) {
-                return true
-            }
-        }
-        return false
+    private fun disconnect() {
+        // Closing a socket stream closes the socket.
+        runCatching { input.close() }
     }
 }

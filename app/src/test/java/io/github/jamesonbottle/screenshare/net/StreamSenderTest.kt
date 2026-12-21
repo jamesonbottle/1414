@@ -16,6 +16,9 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.ProtocolException
 
 class StreamSenderTest {
@@ -34,9 +37,10 @@ class StreamSenderTest {
     @Test
     fun dropsEverythingBeforeTheFirstIdr() {
         val sender = sender()
-        assertFalse(sender.offerVideo(0, delta))
-        assertTrue(sender.offerVideo(1, idr))
-        assertTrue(sender.offerVideo(2, delta))
+        assertEquals(VideoOffer.BROKE_CHAIN, sender.offerVideo(0, delta))
+        assertEquals(VideoOffer.DROPPED, sender.offerVideo(1, delta))
+        assertEquals(VideoOffer.QUEUED, sender.offerVideo(2, idr))
+        assertEquals(VideoOffer.QUEUED, sender.offerVideo(3, delta))
     }
 
     @Test
@@ -46,8 +50,8 @@ class StreamSenderTest {
         val sender = StreamSender(
             ByteArrayInputStream(frames(FrameType.REQUEST_KEYFRAME, FrameType.BYE)), out, Dispatchers.Unconfined, 1,
         )
-        assertTrue(sender.offerVideo(7, idr))
-        assertFalse(sender.offerVideo(8, delta))
+        assertEquals(VideoOffer.QUEUED, sender.offerVideo(7, idr))
+        assertEquals(VideoOffer.BROKE_CHAIN, sender.offerVideo(8, delta))
 
         var keyframeRequests = 0
         sender.run(onKeyframeRequest = { keyframeRequests++ }) // drains the queue
@@ -56,8 +60,39 @@ class StreamSenderTest {
         assertEquals(FrameType.VIDEO, sent.type)
         assertArrayEquals(byteArrayOf(0, 0, 0, 0, 0, 0, 0, 7) + idr, sent.payload)
 
-        assertFalse("there is room again, but the chain is broken", sender.offerVideo(9, delta))
-        assertTrue(sender.offerVideo(10, idr))
+        assertEquals("room again, but the chain is broken", VideoOffer.DROPPED, sender.offerVideo(9, delta))
+        assertEquals(VideoOffer.QUEUED, sender.offerVideo(10, idr))
+    }
+
+    @Test
+    fun aFailedWriteClosesTheConnectionAndIsThrown() {
+        var closed = false
+        val input = object : InputStream() {
+            override fun read(): Int = if (closed) throw IOException("closed") else -1
+            override fun close() {
+                closed = true
+            }
+        }
+        val output = object : OutputStream() {
+            override fun write(b: Int): Unit = throw IOException("broken")
+        }
+        val sender = StreamSender(input, output, Dispatchers.Unconfined)
+        sender.offerVideo(0, idr)
+
+        val error = assertThrows(IOException::class.java) { runBlocking { sender.run(onKeyframeRequest = {}) } }
+        assertEquals("broken", error.message)
+        assertTrue(closed)
+    }
+
+    @Test
+    fun nothingIsWrittenAfterBye() = runBlocking {
+        val out = ByteArrayOutputStream()
+        val sender = StreamSender(ByteArrayInputStream(frames(FrameType.BYE)), out, Dispatchers.Unconfined)
+        sender.sayBye()
+        sender.offerVideo(0, idr)
+        sender.run(onKeyframeRequest = {})
+
+        assertArrayEquals(frames(FrameType.BYE), out.toByteArray())
     }
 
     @Test
