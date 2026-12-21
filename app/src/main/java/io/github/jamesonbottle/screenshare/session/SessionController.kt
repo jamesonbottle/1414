@@ -3,8 +3,10 @@ package io.github.jamesonbottle.screenshare.session
 import io.github.jamesonbottle.screenshare.capture.Capture
 import io.github.jamesonbottle.screenshare.capture.CaptureSink
 import io.github.jamesonbottle.screenshare.capture.CaptureSource
+import io.github.jamesonbottle.screenshare.input.InputSink
 import io.github.jamesonbottle.screenshare.net.StreamSender
 import io.github.jamesonbottle.screenshare.net.TlsConnector
+import io.github.jamesonbottle.screenshare.protocol.InputMessage
 import io.github.jamesonbottle.screenshare.protocol.PairingCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -27,6 +29,7 @@ import kotlin.coroutines.coroutineContext
 class SessionController(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val input: InputSink? = null,
 ) {
     private class Session {
         val socket = Socket()
@@ -39,8 +42,18 @@ class SessionController(
     val state: StateFlow<SessionState> = _state.asStateFlow()
     private var current: Session? = null
 
-    fun start(host: String, port: Int, source: CaptureSource) {
+    // The phone user's "Allow PC control" switch. Frames are used only while it is on and Hello `input` was true.
+    @Volatile private var controlOn = false
+
+    // Main thread. Turning control off finishes an open touch; the session goes on.
+    fun setControl(on: Boolean) {
+        controlOn = on
+        if (!on) input?.release()
+    }
+
+    fun start(host: String, port: Int, source: CaptureSource, control: Boolean = false) {
         stop()
+        controlOn = control
         val session = Session()
         current = session
         _state.value = SessionState.Connecting
@@ -52,6 +65,7 @@ class SessionController(
         current = null
         session.stopped = true
         session.capture?.stop()
+        input?.release()
         _state.value = SessionState.Idle
         scope.launch(io) { close(session, sayBye = true) }
     }
@@ -80,6 +94,7 @@ class SessionController(
         // A stopped or replaced session must not overwrite the state of the current one.
         if (current === session && !session.stopped) {
             current = null
+            input?.release()
             _state.value = end
         }
     }
@@ -93,11 +108,16 @@ class SessionController(
         show(session, SessionState.ConfirmCode(PairingCode.compute(link.certSha256, hello.nonce)))
         if (!sender.awaitDecision()) return SessionState.Error("The PC declined the connection")
         show(session, SessionState.Streaming(encrypted = true))
-        return send(session, sender, source)
+        return send(session, sender, source, hello.input)
     }
 
     // Captures and sends until the PC leaves, the capture ends or stop() is called.
-    private suspend fun send(session: Session, sender: StreamSender, source: CaptureSource): SessionState {
+    private suspend fun send(
+        session: Session,
+        sender: StreamSender,
+        source: CaptureSource,
+        inputAllowed: Boolean,
+    ): SessionState {
         if (session.stopped) return SessionState.Idle
         val ended = CompletableDeferred<String?>()
         var dropping = false // encoder thread only
@@ -118,7 +138,10 @@ class SessionController(
             return coroutineScope {
                 launch {
                     try {
-                        sender.run(onKeyframeRequest = capture::requestKeyframe)
+                        sender.run(
+                            onKeyframeRequest = capture::requestKeyframe,
+                            onInput = { message -> deliver(session, inputAllowed, message) },
+                        )
                         ended.complete(null)
                     } catch (e: Exception) {
                         coroutineContext.job.ensureActive()
@@ -131,6 +154,14 @@ class SessionController(
             }
         } finally {
             capture.stop()
+        }
+    }
+
+    // Read loop thread → main thread, in order. A stale or switched-off session delivers nothing.
+    private fun deliver(session: Session, inputAllowed: Boolean, message: InputMessage) {
+        if (input == null || !inputAllowed || !controlOn) return
+        scope.launch {
+            if (current === session && controlOn) input.handle(message)
         }
     }
 

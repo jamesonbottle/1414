@@ -5,15 +5,15 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M3 works on devices; M4 code done, CI green (38 tests); input and plaintext files are still empty placeholders
+- State - M3 works on devices; M4 code done, CI green (38 tests); M6 code written (not yet built by CI); plaintext files (PlainConnector, M7) are still empty placeholders
 - Untested - capture and encoder have never run on a device; no Android SDK in the authoring sandbox, CI is the only Android build
-- Next - check M4 on devices; then M5 (PC side is 1313 M5)
+- Next - CI green for M6; check M4, M5, M6 on devices (PC side is 1313, M5 and M6 written); then M7
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
 - [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder, CaptureNotification written; tick after video plays on the PC
-- [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states
-- [ ] M6 Input - InputMessage, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch; tests green (needs M2 and M4 first)
+- [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states all in the code; tick after a device check
+- [ ] M6 Input - InputMessage, InputSink, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch written; tick after CI tests are green and a device check
 - [ ] M7 Encryption toggle - TXT `tls` parse in PcDiscovery, PlainConnector, ConfirmUnencrypted state and screen, Encrypted switch for manual host:port; PcDiscoveryTest green (needs M2 and M3 first)
 
 ## Rules
@@ -95,17 +95,18 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 ### app (single module)
 
 - app/build.gradle.kts - SDK levels, Compose, dependencies
-- app/src/main/AndroidManifest.xml - permissions (INTERNET, ACCESS_LOCAL_NETWORK, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, POST_NOTIFICATIONS); MainActivity launcher; ScreenCaptureService with type mediaProjection; InputService bound by BIND_ACCESSIBILITY_SERVICE; both services carry tools:ignore MissingClass until their classes exist (M4, M6)
+- app/src/main/AndroidManifest.xml - permissions (INTERNET, ACCESS_LOCAL_NETWORK, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, POST_NOTIFICATIONS); MainActivity launcher; ScreenCaptureService with type mediaProjection; InputService bound by BIND_ACCESSIBILITY_SERVICE; both services declared
 - app/src/main/res/values/strings.xml - app name, connect screen texts, notification texts, input service label and description, control switch texts, unencrypted warning texts
 - app/src/main/res/xml/input_service_config.xml - accessibility config: canPerformGestures on, window content off
 
 ### app/src/main/java/io/github/jamesonbottle/screenshare
 
-- App.kt - Application; creates the SessionController singleton; builds a CaptureSource per consent (EncoderConfig, Hello, service start)
+- App.kt - Application; creates the SessionController singleton with a TouchInjector; builds a CaptureSource per consent (EncoderConfig, Hello with `input` = switch and service running, service start)
 - session/SessionState.kt - sealed state: Idle, Connecting, ConfirmCode(code), Streaming(encrypted), Error(message). M7 adds ConfirmUnencrypted(pc)
-- session/SessionController.kt - runs one session: TlsConnector, Hello, pairing code, wait Accept or Reject, start capture, send video until Bye, close, capture end or stop; closes sockets on the IO dispatcher; exposes StateFlow<SessionState>. M6 forwards input; M7 adds PlainConnector
-- input/InputService.kt - AccessibilityService; holds `instance` while connected; thin wrapper over dispatchGesture and performGlobalAction; no event handling
-- input/TouchInjector.kt - Pointer Down, Move, Up → chained continued strokes (latest Move only); Scroll → one swipe; Nav → global action; scales normalized coords with WindowMetrics; no-op when the service is off
+- session/SessionController.kt - runs one session: TlsConnector, Hello, pairing code, wait Accept or Reject, start capture, send video until Bye, close, capture end or stop; closes sockets on the IO dispatcher; exposes StateFlow<SessionState>; forwards control frames to InputSink on the main thread, only while the switch is on and Hello `input` was true; releases the touch on stop, end and switch off. M7 adds PlainConnector
+- input/InputSink.kt - handle(InputMessage) and release(); what SessionController feeds
+- input/InputService.kt - AccessibilityService; holds `instance` while connected; thin wrapper over dispatchGesture, performGlobalAction and the screen size; no event handling
+- input/TouchInjector.kt - InputSink; Pointer Down, Move, Up → chained 20 ms continued strokes (latest Move only); Scroll → one 200 ms swipe, ignored while a finger is down; Nav → global action; scales normalized coords with WindowMetrics; no-op when the service is off
 - capture/Capture.kt - CaptureSource, CaptureSink, Capture: the seam between SessionController and screen capture
 - capture/ProjectionConsent.kt - asks POST_NOTIFICATIONS, then MediaProjection consent, before connecting; fresh every session
 - capture/ScreenCaptureService.kt - foreground service (type mediaProjection), started after Accept: startForeground first, then getMediaProjection, callback, VideoEncoder, VirtualDisplay; notification Stop and projection onStop end the session
@@ -115,16 +116,16 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list with `encrypted` from TXT `tls` (only an explicit `0` means plaintext; absent or junk = encrypted)
 - net/TlsConnector.kt - SSLSocket TLS 1.3 over a caller-owned Socket; TrustManager skips chain check on purpose; returns the leaf cert SHA-256; the pairing code is the authentication
 - net/PlainConnector.kt - plain Socket to the PC with a connect timeout; no cert, so no pairing code; used only behind ConfirmUnencrypted
-- net/StreamSender.kt - writes Hello, Video, Bye frames; bounded Channel; starts at an IDR and drops until the next one when full; reads Accept, Reject, RequestKeyframe, Bye; ignores 07-09 until M6 decodes them
+- net/StreamSender.kt - writes Hello, Video, Bye frames; bounded Channel; starts at an IDR and drops until the next one when full; reads Accept, Reject, RequestKeyframe, Bye; decodes 07-09 with InputMessage.decode and passes them to onInput (a malformed one is a protocol error)
 - protocol/FrameType.kt - frame type constants from PROTOCOL.md
 - protocol/Frame.kt - one decoded frame: type and payload
 - protocol/FrameCodec.kt - reads and writes frames on streams (DataInputStream, DataOutputStream); enforces 8 MiB cap; read returns null on a clean close, EOFException inside a frame, ProtocolException on unknown type or oversize; blocking
 - protocol/HelloMessage.kt - Hello class with org.json (de)serialize; constructor enforces the PROTOCOL.md limits; `parse` checks JSON types itself and takes only ASCII hex for the nonce; `create` makes a random 16-byte nonce; `input` flag
 - protocol/InputMessage.kt - sealed Pointer, Scroll, Nav; decode from frame payload (u16 and i16 big-endian); rejects wrong length
 - protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
-- ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers
-- ui/MainViewModel.kt - exposes SessionState and the found PCs (discovery runs only after permission and while the screen is visible); start and stop. M6 Allow-control switch; M7 Encrypted switch
-- ui/MainScreen.kt - PC list (unencrypted PCs disabled until M7), host and port fields, Start and Stop, pairing code, status. M6 control switch and accessibility button; M7 unencrypted dialog, badge, switch
+- ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers; re-checks whether InputService runs on every resume; opens Accessibility settings
+- ui/MainViewModel.kt - exposes SessionState and the found PCs (discovery runs only after permission and while the screen is visible); start and stop; Allow-control switch state (off at app start, not persisted). M7 Encrypted switch
+- ui/MainScreen.kt - PC list (unencrypted PCs disabled until M7), host and port fields, Start and Stop, pairing code, status, Allow-control switch (disabled until the service is on) and a button to Accessibility settings. M7 unencrypted dialog, badge, switch
 - ui/Permissions.kt - runtime request for ACCESS_LOCAL_NETWORK (API 37+ only), asked at launch and on Start
 - ui/theme/Theme.kt - Material3 theme with dynamic color
 
@@ -133,9 +134,9 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/FrameCodecTest.kt - round trip, byte layout, oversize, truncated, unknown type
 - protocol/PairingCodeTest.kt - PROTOCOL.md test vector, other cert, leading zeros, wrong lengths
 - protocol/HelloMessageTest.kt - mirrors the Windows HelloMessageTests: spec shape, round trip, lowercase nonce, input default, limits, every invalid field (string-typed numbers, wrapped Long, full-width nonce digits), non-object JSON, constructor limits
-- protocol/InputMessageTest.kt - decode each type, extreme coordinates, wrong length, unknown action
+- protocol/InputMessageTest.kt - decode each type, extreme coordinates, signed dy, wrong length, unknown action (TouchInjector is untested: it needs a device)
 - net/PcDiscoveryTest.kt - TXT `tls`: `1`, `0`, absent, junk, empty → only explicit `0` is plaintext
-- net/StreamSenderTest.kt - drop-until-IDR, Accept or Reject, unexpected frames
+- net/StreamSenderTest.kt - drop-until-IDR, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
 - encode/EncoderConfigTest.kt - scaling, alignment, bitrate limits
 
 ## Gotchas
@@ -154,4 +155,5 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - TrustManager - accept-all is deliberate; never ship without the pairing-code check; suppress lint with a comment pointing to PROTOCOL.md
 - SPS and PPS - encoder must prepend them to every IDR; the PC has no separate config frame
 - Unit tests and org.json - the platform stubs in android.jar throw "not mocked", so unit tests run the org.json:json library; the device runs the platform JSONObject, which coerces types (getInt("1920") works, getString(5) = "5"); HelloMessage.parse checks types itself so both behave alike
+- StreamSender.run - `onKeyframeRequest` is required and `onInput` defaults, so a trailing lambda binds to onInput; pass `onKeyframeRequest =` by name
 - Frame writes - FrameCodec.write is one write per frame but not thread-safe; StreamSender must serialize its sends

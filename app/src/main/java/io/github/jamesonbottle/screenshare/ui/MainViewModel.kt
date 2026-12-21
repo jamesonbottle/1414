@@ -28,6 +28,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val state = controller.state
 
+    // "Allow PC control": off at every app start, never persisted.
+    val control = MutableStateFlow(false)
+
     // Stops searching a few seconds after the screen leaves the foreground.
     val pcs: StateFlow<List<FoundPc>> = discoveryAllowed
         .flatMapLatest { allowed -> if (allowed) discovery.pcs() else flowOf(emptyList()) }
@@ -39,7 +42,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun start(host: String, port: Int, resultCode: Int, data: Intent) =
-        controller.start(host, port, app.screenSource(resultCode, data))
+        controller.start(host, port, app.screenSource(resultCode, data, control.value), control.value)
+
+    fun setControl(on: Boolean) {
+        control.value = on
+        controller.setControl(on)
+    }
 
     fun stop() = controller.stop()
 

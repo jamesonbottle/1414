@@ -2,6 +2,7 @@ package io.github.jamesonbottle.screenshare.net
 
 import io.github.jamesonbottle.screenshare.protocol.FrameCodec
 import io.github.jamesonbottle.screenshare.protocol.FrameType
+import io.github.jamesonbottle.screenshare.protocol.InputMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -49,7 +50,7 @@ class StreamSenderTest {
         assertFalse(sender.offerVideo(8, delta))
 
         var keyframeRequests = 0
-        sender.run { keyframeRequests++ } // drains the queue
+        sender.run(onKeyframeRequest = { keyframeRequests++ }) // drains the queue
         assertEquals(1, keyframeRequests)
         val sent = FrameCodec.read(DataInputStream(ByteArrayInputStream(out.toByteArray())))!!
         assertEquals(FrameType.VIDEO, sent.type)
@@ -72,10 +73,27 @@ class StreamSenderTest {
     }
 
     @Test
-    fun ignoresInputFramesAndRejectsUnexpectedOnes() = runBlocking {
-        sender(frames(FrameType.POINTER, FrameType.SCROLL, FrameType.NAV, FrameType.BYE)).run {}
+    fun decodesControlFramesAndRejectsUnexpectedOnes() = runBlocking {
+        val incoming = ByteArrayOutputStream().also {
+            val out = DataOutputStream(it)
+            FrameCodec.write(out, FrameType.POINTER, byteArrayOf(0, 0, 1, 0, 2))
+            FrameCodec.write(out, FrameType.SCROLL, byteArrayOf(0, 3, 0, 4, -1, -5))
+            FrameCodec.write(out, FrameType.NAV, byteArrayOf(1))
+            FrameCodec.write(out, FrameType.BYE)
+        }.toByteArray()
+        val received = mutableListOf<InputMessage>()
+        sender(incoming).run(onKeyframeRequest = {}, onInput = { received += it })
+        assertEquals(
+            listOf(InputMessage.Pointer(0, 1, 2), InputMessage.Scroll(3, 4, -5), InputMessage.Nav(1)),
+            received,
+        )
+
         assertThrows(ProtocolException::class.java) {
-            runBlocking { sender(frames(FrameType.ACCEPT)).run {} }
+            runBlocking { sender(frames(FrameType.ACCEPT)).run(onKeyframeRequest = {}) }
+        }
+        // A control frame with the wrong length ends the session.
+        assertThrows(ProtocolException::class.java) {
+            runBlocking { sender(frames(FrameType.POINTER)).run(onKeyframeRequest = {}) }
         }
         Unit
     }

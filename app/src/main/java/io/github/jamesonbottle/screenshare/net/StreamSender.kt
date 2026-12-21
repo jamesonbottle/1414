@@ -3,6 +3,7 @@ package io.github.jamesonbottle.screenshare.net
 import io.github.jamesonbottle.screenshare.protocol.FrameCodec
 import io.github.jamesonbottle.screenshare.protocol.FrameType
 import io.github.jamesonbottle.screenshare.protocol.HelloMessage
+import io.github.jamesonbottle.screenshare.protocol.InputMessage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -44,11 +45,12 @@ class StreamSender(
     }
 
     // Writes queued video and reads the PC until it sends Bye or closes. Call after Accept.
-    suspend fun run(onKeyframeRequest: () -> Unit) = coroutineScope {
+    // Control frames are decoded here (IO thread) and handed to onInput; a malformed one ends the session.
+    suspend fun run(onKeyframeRequest: () -> Unit, onInput: (InputMessage) -> Unit = {}) = coroutineScope {
         val writer = launch(io) {
             for (payload in video) write(FrameType.VIDEO, payload)
         }
-        withContext(io) { readLoop(onKeyframeRequest) }
+        withContext(io) { readLoop(onKeyframeRequest, onInput) }
         writer.cancelAndJoin()
     }
 
@@ -65,14 +67,14 @@ class StreamSender(
 
     suspend fun sayBye() = withContext(io) { write(FrameType.BYE) }
 
-    private fun readLoop(onKeyframeRequest: () -> Unit) {
+    private fun readLoop(onKeyframeRequest: () -> Unit, onInput: (InputMessage) -> Unit) {
         while (true) {
             val frame = FrameCodec.read(input) ?: return
             when (frame.type) {
                 FrameType.REQUEST_KEYFRAME -> onKeyframeRequest()
                 FrameType.BYE -> return
-                // Hello `input` is false until M6, so PROTOCOL.md says to ignore these.
-                FrameType.POINTER, FrameType.SCROLL, FrameType.NAV -> Unit
+                FrameType.POINTER, FrameType.SCROLL, FrameType.NAV ->
+                    onInput(InputMessage.decode(frame.type, frame.payload))
                 else -> throw ProtocolException("Unexpected frame ${frame.type} from the PC")
             }
         }

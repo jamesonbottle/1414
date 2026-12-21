@@ -2,6 +2,7 @@ package io.github.jamesonbottle.screenshare.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +36,10 @@ fun MainScreen(
     pcs: List<FoundPc>,
     onStart: (String, Int) -> Unit,
     onStop: () -> Unit,
+    control: Boolean,
+    inputServiceOn: Boolean,
+    onControl: (Boolean) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
 ) {
     var host by rememberSaveable { mutableStateOf("") }
     var port by rememberSaveable { mutableStateOf("") }
@@ -86,8 +92,31 @@ fun MainScreen(
             }
             is SessionState.Streaming -> Text(stringResource(R.string.connected))
         }
+        ControlSection(control, inputServiceOn, onControl, onOpenAccessibilitySettings)
         if (state !is SessionState.Idle && state !is SessionState.Error) {
             Button(onClick = onStop) { Text(stringResource(R.string.stop)) }
+        }
+    }
+}
+
+// Per-session consent for PC control; the switch works only while the accessibility service is on.
+@Composable
+private fun ControlSection(
+    control: Boolean,
+    inputServiceOn: Boolean,
+    onControl: (Boolean) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.input_allow_control))
+        Switch(checked = control && inputServiceOn, onCheckedChange = onControl, enabled = inputServiceOn)
+    }
+    if (!inputServiceOn) {
+        OutlinedButton(onClick = onOpenAccessibilitySettings) {
+            Text(stringResource(R.string.input_open_settings))
         }
     }
 }
