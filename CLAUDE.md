@@ -5,11 +5,11 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 and M2 code on `main`; capture, encode, input, discovery and plaintext files are still empty placeholders
+- State - M1 and M2 green on CI (35 tests; lint and assemble pass); capture, encode, input, discovery and plaintext files are still empty placeholders
 - Untested - no Android SDK in the authoring sandbox, CI is the only Android build; nothing has run on a device; no end-to-end run with the PC (its app does not boot until M4)
 - Next - M3 PcDiscovery; PC side is 1313 M3
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
-- [ ] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev
+- [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [ ] M3 Discovery - PcDiscovery via NsdManager; Permissions
 - [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder; video plays on PC
 - [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states
