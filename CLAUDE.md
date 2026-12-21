@@ -15,6 +15,8 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states all in the code; tick after a device check
 - [ ] M6 Input - InputMessage, InputSink, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch written; tick after a device check
 - [ ] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; tick after a device check
+- [ ] M8 Codec selection - not started; plan: list the phone's hardware encoders for H.264 and HEVC, choose one (example name `c2.qti.hevc.encoder`), fall back to software only if none; send the chosen codec in Hello; PC side decoder choice is 1313 M8; PROTOCOL.md change, edit both repos together; first step is the platform check below, log the result under Decisions
+  - Platform check first (phone) - MediaCodecList(REGULAR_CODECS).codecInfos filtered by isEncoder and supported types; MediaCodecInfo.isHardwareAccelerated, isSoftwareOnly, isVendor, isAlias; MediaCodecInfo.getCapabilitiesForType for size, bitrate and profile limits (Surface input and CBR support per codec); MediaCodec.createByCodecName to force one; MediaCodecList.findEncoderForFormat to let the system choose; check which of these already cover the need before writing any selector
 
 ## Rules
 
