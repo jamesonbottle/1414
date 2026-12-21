@@ -5,16 +5,16 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M3 works on devices; M4 code done, CI green (38 tests); M6 CI green; M7 code written
+- State - M3 works on devices; M4 code done, CI green (38 tests); M6 CI green; M7 code written, CI green
 - Untested - capture and encoder have never run on a device; no Android SDK in the authoring sandbox, CI is the only Android build
-- Next - CI green for M7; check M4 to M7 on devices
+- Next - check M4 to M7 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
 - [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder, CaptureNotification written; tick after video plays on the PC
 - [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states all in the code; tick after a device check
-- [ ] M6 Input - InputMessage, InputSink, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch written; tick after CI tests are green and a device check
-- [ ] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; tick after CI green and a device check
+- [ ] M6 Input - InputMessage, InputSink, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch written; tick after a device check
+- [ ] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; tick after a device check
 
 ## Rules
 
