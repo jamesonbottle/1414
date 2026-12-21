@@ -1,0 +1,27 @@
+package io.github.jamesonbottle.screenshare.capture
+
+import io.github.jamesonbottle.screenshare.protocol.HelloMessage
+
+// What one session needs from screen capture.
+interface CaptureSource {
+    fun hello(): HelloMessage
+
+    // Main thread. The sink hears nothing that matters after stop().
+    fun start(sink: CaptureSink): Capture
+}
+
+interface CaptureSink {
+    // Encoder thread.
+    fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray)
+
+    // The capture ended by itself (null) or failed (message).
+    fun onEnded(error: String?)
+}
+
+interface Capture {
+    // Any thread.
+    fun requestKeyframe()
+
+    // Main thread, safe to call twice.
+    fun stop()
+}

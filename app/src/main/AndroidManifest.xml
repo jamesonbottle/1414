@@ -24,10 +24,8 @@
             </intent-filter>
         </activity>
 
-        <!-- tools:ignore: the class arrives in M4; remove the ignore then. -->
         <service
             android:name=".capture.ScreenCaptureService"
-            tools:ignore="MissingClass"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 

@@ -1,6 +1,7 @@
 package io.github.jamesonbottle.screenshare.ui
 
 import android.app.Application
+import android.content.Intent
 import android.net.nsd.NsdManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,7 +18,8 @@ import kotlinx.coroutines.flow.stateIn
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val controller = (application as App).sessionController
+    private val app = application as App
+    private val controller = app.sessionController
     private val discovery = PcDiscovery(
         application.getSystemService(NsdManager::class.java),
         application.mainExecutor,
@@ -36,7 +38,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         discoveryAllowed.value = true
     }
 
-    fun start(host: String, port: Int) = controller.start(host, port)
+    fun start(host: String, port: Int, resultCode: Int, data: Intent) =
+        controller.start(host, port, app.screenSource(resultCode, data))
 
     fun stop() = controller.stop()
 

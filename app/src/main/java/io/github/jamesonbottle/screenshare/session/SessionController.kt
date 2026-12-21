@@ -1,12 +1,17 @@
 package io.github.jamesonbottle.screenshare.session
 
+import io.github.jamesonbottle.screenshare.capture.Capture
+import io.github.jamesonbottle.screenshare.capture.CaptureSink
+import io.github.jamesonbottle.screenshare.capture.CaptureSource
 import io.github.jamesonbottle.screenshare.net.StreamSender
 import io.github.jamesonbottle.screenshare.net.TlsConnector
-import io.github.jamesonbottle.screenshare.protocol.HelloMessage
 import io.github.jamesonbottle.screenshare.protocol.PairingCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,12 +26,12 @@ import kotlin.coroutines.coroutineContext
 // Runs one session at a time. start and stop must be called from the same (main) thread.
 class SessionController(
     private val scope: CoroutineScope,
-    private val newHello: () -> HelloMessage,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private class Session {
         val socket = Socket()
         @Volatile var sender: StreamSender? = null
+        @Volatile var capture: Capture? = null
         @Volatile var stopped = false
     }
 
@@ -34,37 +39,43 @@ class SessionController(
     val state: StateFlow<SessionState> = _state.asStateFlow()
     private var current: Session? = null
 
-    fun start(host: String, port: Int) {
+    fun start(host: String, port: Int, source: CaptureSource) {
         stop()
         val session = Session()
         current = session
         _state.value = SessionState.Connecting
-        scope.launch { run(session, host, port) }
+        scope.launch { run(session, host, port, source) }
     }
 
     fun stop() {
         val session = current ?: return
         current = null
         session.stopped = true
+        session.capture?.stop()
         _state.value = SessionState.Idle
-        scope.launch(io) {
-            session.sender?.let { sender ->
-                // A blocked write must not delay the close for long; closing the socket releases it.
-                val bye = launch { runCatching { sender.sayBye() } }
-                withTimeoutOrNull(BYE_TIMEOUT_MS) { bye.join() }
-            }
-            runCatching { session.socket.close() }
-        }
+        scope.launch(io) { close(session, sayBye = true) }
     }
 
-    private suspend fun run(session: Session, host: String, port: Int) {
+    // Always on `io`: closing a TLS socket writes to the network.
+    private suspend fun close(session: Session, sayBye: Boolean) = withContext(io + NonCancellable) {
+        val sender = session.sender
+        if (sayBye && sender != null) {
+            // A blocked write must not delay the close for long; closing the socket releases it.
+            val bye = scope.launch(io) { runCatching { sender.sayBye() } }
+            withTimeoutOrNull(BYE_TIMEOUT_MS) { bye.join() }
+        }
+        runCatching { session.socket.close() }
+        Unit
+    }
+
+    private suspend fun run(session: Session, host: String, port: Int, source: CaptureSource) {
         val end = try {
-            stream(session, host, port)
+            stream(session, host, port, source)
         } catch (e: Exception) {
             coroutineContext.job.ensureActive()
             SessionState.Error(e.message ?: e.javaClass.simpleName)
         } finally {
-            runCatching { session.socket.close() }
+            close(session, sayBye = false)
         }
         // A stopped or replaced session must not overwrite the state of the current one.
         if (current === session && !session.stopped) {
@@ -73,18 +84,54 @@ class SessionController(
         }
     }
 
-    private suspend fun stream(session: Session, host: String, port: Int): SessionState {
+    private suspend fun stream(session: Session, host: String, port: Int, source: CaptureSource): SessionState {
         val link = withContext(io) { TlsConnector.connect(session.socket, host, port) }
         val sender = StreamSender(link.socket.inputStream, link.socket.outputStream, io)
-        val hello = newHello()
+        val hello = source.hello()
         sender.sendHello(hello)
         session.sender = sender
         show(session, SessionState.ConfirmCode(PairingCode.compute(link.certSha256, hello.nonce)))
         if (!sender.awaitDecision()) return SessionState.Error("The PC declined the connection")
         show(session, SessionState.Streaming(encrypted = true))
-        // M4 starts the capture service and the encoder here.
-        sender.run(onKeyframeRequest = {})
-        return SessionState.Idle
+        return send(session, sender, source)
+    }
+
+    // Captures and sends until the PC leaves, the capture ends or stop() is called.
+    private suspend fun send(session: Session, sender: StreamSender, source: CaptureSource): SessionState {
+        if (session.stopped) return SessionState.Idle
+        val ended = CompletableDeferred<String?>()
+        var dropping = false // encoder thread only
+        val capture = source.start(object : CaptureSink {
+            override fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray) {
+                val sent = sender.offerVideo(ptsUs, accessUnit)
+                // One keyframe request per drop, not one per dropped frame.
+                if (!sent && !dropping) session.capture?.requestKeyframe()
+                dropping = !sent
+            }
+
+            override fun onEnded(error: String?) {
+                ended.complete(error)
+            }
+        })
+        session.capture = capture
+        try {
+            return coroutineScope {
+                launch {
+                    try {
+                        sender.run(onKeyframeRequest = capture::requestKeyframe)
+                        ended.complete(null)
+                    } catch (e: Exception) {
+                        coroutineContext.job.ensureActive()
+                        ended.complete(e.message ?: e.javaClass.simpleName)
+                    }
+                }
+                val error = ended.await()
+                close(session, sayBye = error == null) // releases the blocked read
+                if (error == null) SessionState.Idle else SessionState.Error(error)
+            }
+        } finally {
+            capture.stop()
+        }
     }
 
     private fun show(session: Session, state: SessionState) {
