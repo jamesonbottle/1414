@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jamesonbottle.screenshare.ui.theme.ScreenShareTheme
@@ -18,10 +19,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             ScreenShareTheme {
                 val state by viewModel.state.collectAsStateWithLifecycle()
+                val pcs by viewModel.pcs.collectAsStateWithLifecycle()
                 val withLocalNetwork = rememberLocalNetworkGate()
+                LaunchedEffect(Unit) { withLocalNetwork { viewModel.allowDiscovery() } }
                 MainScreen(
                     state = state,
-                    onStart = { host, port -> withLocalNetwork { viewModel.start(host, port) } },
+                    pcs = pcs,
+                    onStart = { host, port ->
+                        withLocalNetwork {
+                            viewModel.allowDiscovery()
+                            viewModel.start(host, port)
+                        }
+                    },
                     onStop = viewModel::stop,
                 )
             }

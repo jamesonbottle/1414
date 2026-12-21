@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,10 +25,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.jamesonbottle.screenshare.R
+import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.session.SessionState
 
 @Composable
-fun MainScreen(state: SessionState, onStart: (String, Int) -> Unit, onStop: () -> Unit) {
+fun MainScreen(
+    state: SessionState,
+    pcs: List<FoundPc>,
+    onStart: (String, Int) -> Unit,
+    onStop: () -> Unit,
+) {
     var host by rememberSaveable { mutableStateOf("") }
     var port by rememberSaveable { mutableStateOf("") }
     val portNumber = port.toIntOrNull()?.takeIf { it in 1..65535 }
@@ -39,6 +46,16 @@ fun MainScreen(state: SessionState, onStart: (String, Int) -> Unit, onStop: () -
     ) {
         when (state) {
             is SessionState.Idle, is SessionState.Error -> {
+                Text(stringResource(if (pcs.isEmpty()) R.string.searching else R.string.pcs_found))
+                pcs.forEach { pc ->
+                    // Unencrypted PCs cannot be chosen until M7 adds the plaintext link and its warning.
+                    OutlinedButton(
+                        onClick = { onStart(pc.host, pc.port) },
+                        enabled = pc.encrypted,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(pc.name) }
+                }
+                Text(stringResource(R.string.manual_title), style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it.trim() },

@@ -12,6 +12,9 @@
     <string name="unencrypted_message">Anyone on this network can watch your screen. PC control is off. Connect only on a network you trust.</string>
     <string name="unencrypted_connect">Connect anyway</string>
     <string name="encrypted_switch">Encrypted</string>
+    <string name="searching">Searching for PCs on this network…</string>
+    <string name="pcs_found">Tap your PC</string>
+    <string name="manual_title">Or enter the address</string>
     <string name="host_label">PC address</string>
     <string name="port_label">Port</string>
     <string name="start">Start</string>
