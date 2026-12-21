@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
@@ -23,13 +24,17 @@
             </intent-filter>
         </activity>
 
+        <!-- tools:ignore: the class arrives in M4; remove the ignore then. -->
         <service
             android:name=".capture.ScreenCaptureService"
+            tools:ignore="MissingClass"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
+        <!-- tools:ignore: the class arrives in M6; remove the ignore then. -->
         <service
             android:name=".input.InputService"
+            tools:ignore="MissingClass"
             android:exported="true"
             android:label="@string/input_service_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

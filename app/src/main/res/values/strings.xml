@@ -12,4 +12,11 @@
     <string name="unencrypted_message">Anyone on this network can watch your screen. PC control is off. Connect only on a network you trust.</string>
     <string name="unencrypted_connect">Connect anyway</string>
     <string name="encrypted_switch">Encrypted</string>
+    <string name="host_label">PC address</string>
+    <string name="port_label">Port</string>
+    <string name="start">Start</string>
+    <string name="stop">Stop</string>
+    <string name="connecting">Connecting…</string>
+    <string name="confirm_code">Check that the PC shows the same code, then tap Allow there.</string>
+    <string name="connected">Connected to the PC</string>
 </resources>
