@@ -5,13 +5,13 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M3 works on devices; M4 code done, CI green (45 tests); M6 CI green; M7 code written, CI green
+- State - M3 works on devices; M4 rewritten; M6 CI green; M7 code written, CI green
 - Untested - capture and encoder have never run on a device; no Android SDK in the authoring sandbox, CI is the only Android build
 - Next - check M4 to M7 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
-- [x] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder, CaptureNotification written; ticked 2026-12-21 on code review and CI, real phone screen not yet seen on the PC
+- [ ] M4 Capture - rewritten 2026-12-22 (ProjectionConsent, ScreenCaptureService, CaptureTicket, ScreenMirror, ScreenEncoder, AccessUnits); tick after CI; never run on a device
 - [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states all in the code; tick after a device check
 - [ ] M6 Input - InputMessage, InputSink, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch written; tick after a device check
 - [ ] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; tick after a device check
@@ -56,6 +56,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 
 ## Decisions (need - used - rejected)
 
+- Capture area - MediaProjectionConfig.createConfigForDefaultDisplay (whole screen only) - user choice of a single app (size and input coordinates would not match)
 - Capture - MediaProjection + VirtualDisplay in a foreground service of type mediaProjection - ImageReader (raw frames, needs own encoding); MediaRecorder (writes files, not a stream)
 - Encode - MediaCodec H.264 with input Surface (hardware) - software encoders, third-party libs
 - Connection - SSLSocket, TLS 1.3 - Miracast (user requires regular connection; Android has no public sender API beyond opening Settings.ACTION_CAST_SETTINGS)
@@ -113,11 +114,14 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - input/InputService.kt - AccessibilityService; holds `instance` while connected; thin wrapper over dispatchGesture, performGlobalAction and the screen size; no event handling
 - input/TouchInjector.kt - InputSink; Pointer Down, Move, Up → chained 20 ms continued strokes (latest Move only); Scroll → one 200 ms swipe, ignored while a finger is down; Nav → global action; scales normalized coords with WindowMetrics; no-op when the service is off
 - capture/Capture.kt - CaptureSource, CaptureSink, Capture: the seam between SessionController and screen capture
-- capture/ProjectionConsent.kt - asks POST_NOTIFICATIONS, then MediaProjection consent, before connecting; fresh every session
-- capture/ScreenCaptureService.kt - foreground service (type mediaProjection), started after Accept: startForeground first, then getMediaProjection, callback, VideoEncoder, VirtualDisplay; notification Stop and projection onStop end the session
+- capture/ProjectionConsent.kt - asks POST_NOTIFICATIONS, then MediaProjection consent for the whole default display, before connecting; fresh every session
+- capture/CaptureTicket.kt - one requested capture: consent data for the service, Capture handle for the session
+- capture/ScreenCaptureService.kt - foreground service (type mediaProjection), started after Accept: startForeground first, then one ScreenMirror; notification Stop ends the session
+- capture/ScreenMirror.kt - MediaProjection → VirtualDisplay → ScreenEncoder, built whole or not at all; projection onStop ends the session
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
 - encode/EncoderConfig.kt - size (long side 1920 at most, multiples of 16), 30 fps, bitrate 2-12 Mbit/s
-- encode/VideoEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder (the display may refresh at 60 to 120 Hz), repeats still frames, SPS and PPS before every IDR; requestKeyframe
+- encode/ScreenEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder, repeats still frames; all codec calls on its own thread; requestKeyframe
+- encode/AccessUnits.kt - encoder output → access units: SPS and PPS before every IDR, pts from zero
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list with `encrypted` from TXT `tls` (only an explicit `0` means plaintext; absent or junk = encrypted)
 - net/TlsConnector.kt - SSLSocket TLS 1.3 over a caller-owned Socket; TrustManager skips chain check on purpose; returns the leaf cert SHA-256; the pairing code is the authentication
 - net/PlainConnector.kt - plain Socket to the PC with a connect timeout; no cert, so no pairing code; used only behind ConfirmUnencrypted
@@ -143,6 +147,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - net/PcDiscoveryTest.kt - TXT `tls`: `1`, `0`, absent, junk, empty → only explicit `0` is plaintext
 - net/StreamSenderTest.kt - drop-until-IDR, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
 - encode/EncoderConfigTest.kt - scaling, alignment, bitrate limits
+- encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output
 
 ## Gotchas
 

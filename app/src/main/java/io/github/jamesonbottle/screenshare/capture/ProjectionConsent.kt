@@ -3,6 +3,7 @@ package io.github.jamesonbottle.screenshare.capture
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,26 +15,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
 // Returns ask(host, port, encrypted): requests notifications (for the Stop button; refusal is fine), then the
-// system capture consent. A fresh consent is needed every session.
+// system capture consent for the whole screen. A single shared app would not match the Hello size or the
+// input coordinates. A fresh consent is needed every session.
 @Composable
 fun rememberProjectionConsent(
     onGranted: (host: String, port: Int, encrypted: Boolean, resultCode: Int, data: Intent) -> Unit,
 ): (String, Int, Boolean) -> Unit {
     val context = LocalContext.current
+    // Saveable: the activity may be recreated while a system dialog is up.
     var host by rememberSaveable { mutableStateOf("") }
     var port by rememberSaveable { mutableStateOf(0) }
     var encrypted by rememberSaveable { mutableStateOf(true) }
 
     val projection = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
-        if (result.resultCode == Activity.RESULT_OK && data != null) onGranted(host, port, encrypted, result.resultCode, data)
-    }
-    fun askProjection() {
-        val manager = context.getSystemService(MediaProjectionManager::class.java)
-        projection.launch(manager.createScreenCaptureIntent())
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            onGranted(host, port, encrypted, result.resultCode, data)
+        }
     }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        askProjection()
+        val manager = context.getSystemService(MediaProjectionManager::class.java)
+        projection.launch(manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()))
     }
     return { toHost, toPort, toEncrypted ->
         host = toHost

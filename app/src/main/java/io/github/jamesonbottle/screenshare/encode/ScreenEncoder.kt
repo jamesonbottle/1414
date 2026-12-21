@@ -6,27 +6,26 @@ import android.media.MediaFormat
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
-import android.util.Log
 import android.view.Surface
 
-// H.264 from an input Surface. onAccessUnit and onError run on the encoder's own thread.
-class VideoEncoder(
+// H.264 from an input Surface. After the constructor, every codec call happens on the encoder's own
+// thread, so callbacks, keyframe requests and release cannot race. onAccessUnit and onError run there.
+class ScreenEncoder(
     config: EncoderConfig,
-    private val onAccessUnit: (ptsUs: Long, accessUnit: ByteArray) -> Unit,
+    onAccessUnit: (ptsUs: Long, accessUnit: ByteArray) -> Unit,
     private val onError: (String) -> Unit,
 ) {
-    private val thread = HandlerThread("VideoEncoder").apply { start() }
+    private val thread = HandlerThread("ScreenEncoder").apply { start() }
+    private val handler = Handler(thread.looper)
+    private val units = AccessUnits(onAccessUnit)
     private val codec = MediaCodec.createEncoderByType(MIME)
-    private var parameterSets = ByteArray(0)
-    private var firstPtsUs = -1L
-
-    @Volatile private var released = false
+    private var released = false // encoder thread only
 
     val surface: Surface
 
     init {
         try {
-            codec.setCallback(Output(), Handler(thread.looper))
+            codec.setCallback(Output(), handler)
             codec.configure(format(config), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             surface = codec.createInputSurface()
         } catch (e: Exception) {
@@ -36,23 +35,40 @@ class VideoEncoder(
         }
     }
 
-    fun start() = codec.start()
+    // Any thread. Failures arrive at onError.
+    fun start() = onCodecThread { codec.start() }
 
-    fun requestKeyframe() {
-        if (released) return
-        // The codec may be released on another thread between the check and the call.
-        runCatching {
-            codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+    // Any thread.
+    fun requestKeyframe() = onCodecThread {
+        codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+    }
+
+    // Any thread, safe to call twice. Returns at once; the codec is freed on its own thread.
+    fun release() {
+        handler.post {
+            if (released) return@post
+            released = true
+            try {
+                codec.stop()
+            } catch (e: IllegalStateException) {
+                // Never started or already failed; release() below still frees it.
+            }
+            codec.release()
+            surface.release()
+            thread.quitSafely()
         }
     }
 
-    fun release() {
-        if (released) return
-        released = true
-        runCatching { codec.stop() }
-        codec.release()
-        surface.release()
-        thread.quitSafely()
+    private fun onCodecThread(action: () -> Unit) {
+        handler.post {
+            if (released) return@post
+            try {
+                action()
+            } catch (e: IllegalStateException) {
+                // Includes MediaCodec.CodecException.
+                onError("Video encoder failed: ${e.message}")
+            }
+        }
     }
 
     private fun format(config: EncoderConfig) =
@@ -65,10 +81,9 @@ class VideoEncoder(
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
             setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
-            // The display may refresh at 60 to 120 Hz and feeds every frame to the Surface; KEY_FRAME_RATE is
-            // only a hint. Without a cap the PC gets 2 to 4 times too many frames and the bitrate is spread thin.
+            // The display may refresh at 60 to 120 Hz; KEY_FRAME_RATE is only a hint for Surface input.
             setFloat(KEY_MAX_FPS_TO_ENCODER, config.fps.toFloat())
-            // A still screen produces no new frames; repeat so keyframes keep coming.
+            // A still screen produces no new frames.
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / config.fps * 3)
         }
 
@@ -82,21 +97,16 @@ class VideoEncoder(
             try {
                 val buffer = codec.getOutputBuffer(index) ?: return
                 buffer.position(info.offset).limit(info.offset + info.size)
-                var data = ByteArray(info.size).also { buffer.get(it) }
+                val data = ByteArray(info.size).also { buffer.get(it) }
                 codec.releaseOutputBuffer(index, false)
-                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
-                    parameterSets = data
-                    return
-                }
-                if (data.isEmpty()) return
-                // Some encoders ignore KEY_PREPEND_HEADER_TO_SYNC_FRAMES; the PC needs SPS and PPS in-band.
-                if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0 && !hasSps(data)) {
-                    data = parameterSets + data
-                }
-                if (firstPtsUs < 0) firstPtsUs = info.presentationTimeUs
-                onAccessUnit(maxOf(0, info.presentationTimeUs - firstPtsUs), data)
+                units.add(
+                    data,
+                    info.presentationTimeUs,
+                    codecConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0,
+                    keyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0,
+                )
             } catch (e: IllegalStateException) {
-                if (!released) Log.w(TAG, "Encoder output failed", e)
+                onError("Video encoder failed: ${e.message}")
             }
         }
 
@@ -105,17 +115,10 @@ class VideoEncoder(
         }
     }
 
-    private fun hasSps(data: ByteArray): Boolean = (0..data.size - 4).any { i ->
-        data[i] == 0.toByte() && data[i + 1] == 0.toByte() && data[i + 2] == 1.toByte() &&
-            data[i + 3].toInt() and 0x1F == 7
-    }
-
     private companion object {
-        const val TAG = "VideoEncoder"
         const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
 
-        // MediaFormat.KEY_MAX_FPS_TO_ENCODER; the literal keeps this building on any compileSdk and
-        // codecs that do not know the key ignore it.
+        // MediaFormat.KEY_MAX_FPS_TO_ENCODER as a literal; codecs that do not know it ignore it.
         const val KEY_MAX_FPS_TO_ENCODER = "max-fps-to-encoder"
     }
 }
