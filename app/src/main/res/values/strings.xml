@@ -22,4 +22,7 @@
     <string name="connecting">Connecting…</string>
     <string name="confirm_code">Check that the PC shows the same code, then tap Allow there.</string>
     <string name="connected">Connected to the PC</string>
+    <string name="pc_unencrypted">%1$s (unencrypted)</string>
+    <string name="cancel">Cancel</string>
+    <string name="waiting_allow">Tap Allow on the PC.</string>
 </resources>

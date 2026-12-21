@@ -41,8 +41,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         discoveryAllowed.value = true
     }
 
-    fun start(host: String, port: Int, resultCode: Int, data: Intent) =
-        controller.start(host, port, app.screenSource(resultCode, data, control.value), control.value)
+    // Manual host:port has no TXT record, so the phone has its own switch; on at every app start.
+    val manualEncrypted = MutableStateFlow(true)
+
+    fun start(host: String, port: Int, encrypted: Boolean, resultCode: Int, data: Intent) {
+        val allow = control.value && encrypted // no PC control without TLS
+        controller.start(host, port, app.screenSource(resultCode, data, allow), allow, encrypted)
+    }
+
+    fun confirmUnencrypted(host: String, port: Int) = controller.confirmUnencrypted(host, port)
+
+    fun cancelUnencrypted() = controller.cancelUnencrypted()
 
     fun setControl(on: Boolean) {
         control.value = on

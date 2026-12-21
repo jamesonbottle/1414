@@ -37,15 +37,23 @@ class MainActivity : ComponentActivity() {
                 val withLocalNetwork = rememberLocalNetworkGate()
                 LaunchedEffect(Unit) { withLocalNetwork { viewModel.allowDiscovery() } }
                 val askCapture = rememberProjectionConsent(viewModel::start)
+                val manualEncrypted by viewModel.manualEncrypted.collectAsStateWithLifecycle()
+                val connect = { host: String, port: Int, encrypted: Boolean ->
+                    withLocalNetwork {
+                        viewModel.allowDiscovery()
+                        askCapture(host, port, encrypted)
+                    }
+                }
                 MainScreen(
                     state = state,
                     pcs = pcs,
-                    onStart = { host, port ->
-                        withLocalNetwork {
-                            viewModel.allowDiscovery()
-                            askCapture(host, port)
-                        }
+                    onStart = { host, port, encrypted ->
+                        if (encrypted) connect(host, port, true) else viewModel.confirmUnencrypted(host, port)
                     },
+                    manualEncrypted = manualEncrypted,
+                    onManualEncrypted = { viewModel.manualEncrypted.value = it },
+                    onConfirmUnencrypted = { host, port -> connect(host, port, false) },
+                    onCancelUnencrypted = viewModel::cancelUnencrypted,
                     onStop = viewModel::stop,
                     control = control,
                     inputServiceOn = inputServiceOn,

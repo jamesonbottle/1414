@@ -5,16 +5,16 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M3 works on devices; M4 code done, CI green (38 tests); M6 code written (not yet built by CI); plaintext files (PlainConnector, M7) are still empty placeholders
+- State - M3 works on devices; M4 code done, CI green (38 tests); M6 CI green; M7 code written
 - Untested - capture and encoder have never run on a device; no Android SDK in the authoring sandbox, CI is the only Android build
-- Next - CI green for M6; check M4, M5, M6 on devices (PC side is 1313, M5 and M6 written); then M7
+- Next - CI green for M7; check M4 to M7 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
 - [ ] M4 Capture - ProjectionConsent, ScreenCaptureService, VideoEncoder, CaptureNotification written; tick after video plays on the PC
 - [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states all in the code; tick after a device check
 - [ ] M6 Input - InputMessage, InputSink, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch written; tick after CI tests are green and a device check
-- [ ] M7 Encryption toggle - TXT `tls` parse in PcDiscovery, PlainConnector, ConfirmUnencrypted state and screen, Encrypted switch for manual host:port; PcDiscoveryTest green (needs M2 and M3 first)
+- [ ] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; tick after CI green and a device check
 
 ## Rules
 
@@ -102,8 +102,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 ### app/src/main/java/io/github/jamesonbottle/screenshare
 
 - App.kt - Application; creates the SessionController singleton with a TouchInjector; builds a CaptureSource per consent (EncoderConfig, Hello with `input` = switch and service running, service start)
-- session/SessionState.kt - sealed state: Idle, Connecting, ConfirmCode(code), Streaming(encrypted), Error(message). M7 adds ConfirmUnencrypted(pc)
-- session/SessionController.kt - runs one session: TlsConnector, Hello, pairing code, wait Accept or Reject, start capture, send video until Bye, close, capture end or stop; closes sockets on the IO dispatcher; exposes StateFlow<SessionState>; forwards control frames to InputSink on the main thread, only while the switch is on and Hello `input` was true; releases the touch on stop, end and switch off. M7 adds PlainConnector
+- session/SessionState.kt - sealed state: Idle, Connecting, ConfirmCode(code), Streaming(encrypted), Error(message). ConfirmUnencrypted(host, port), WaitingForAllow (plaintext)
+- session/SessionController.kt - runs one session: TlsConnector, Hello, pairing code, wait Accept or Reject, start capture, send video until Bye, close, capture end or stop; closes sockets on the IO dispatcher; exposes StateFlow<SessionState>; forwards control frames to InputSink on the main thread, only while the switch is on and Hello `input` was true; releases the touch on stop, end and switch off. plaintext sessions use PlainConnector, have no pairing code and never take input
 - input/InputSink.kt - handle(InputMessage) and release(); what SessionController feeds
 - input/InputService.kt - AccessibilityService; holds `instance` while connected; thin wrapper over dispatchGesture, performGlobalAction and the screen size; no event handling
 - input/TouchInjector.kt - InputSink; Pointer Down, Move, Up → chained 20 ms continued strokes (latest Move only); Scroll → one 200 ms swipe, ignored while a finger is down; Nav → global action; scales normalized coords with WindowMetrics; no-op when the service is off
@@ -124,8 +124,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/InputMessage.kt - sealed Pointer, Scroll, Nav; decode from frame payload (u16 and i16 big-endian); rejects wrong length
 - protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
 - ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers; re-checks whether InputService runs on every resume; opens Accessibility settings
-- ui/MainViewModel.kt - exposes SessionState and the found PCs (discovery runs only after permission and while the screen is visible); start and stop; Allow-control switch state (off at app start, not persisted). M7 Encrypted switch
-- ui/MainScreen.kt - PC list (unencrypted PCs disabled until M7), host and port fields, Start and Stop, pairing code, status, Allow-control switch (disabled until the service is on) and a button to Accessibility settings. M7 unencrypted dialog, badge, switch
+- ui/MainViewModel.kt - exposes SessionState and the found PCs (discovery runs only after permission and while the screen is visible); start and stop; Allow-control switch state (off at app start, not persisted). Encrypted switch for manual host:port (on at app start)
+- ui/MainScreen.kt - PC list (unencrypted ones labelled), host and port fields, Start and Stop, pairing code, status, Allow-control switch (disabled until the service is on) and a button to Accessibility settings. unencrypted confirm screen, warning while streaming, Encrypted switch
 - ui/Permissions.kt - runtime request for ACCESS_LOCAL_NETWORK (API 37+ only), asked at launch and on Start
 - ui/theme/Theme.kt - Material3 theme with dynamic color
 

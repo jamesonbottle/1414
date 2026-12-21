@@ -13,19 +13,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
-// Returns ask(host, port): requests notifications (for the Stop button; refusal is fine), then the
+// Returns ask(host, port, encrypted): requests notifications (for the Stop button; refusal is fine), then the
 // system capture consent. A fresh consent is needed every session.
 @Composable
 fun rememberProjectionConsent(
-    onGranted: (host: String, port: Int, resultCode: Int, data: Intent) -> Unit,
-): (String, Int) -> Unit {
+    onGranted: (host: String, port: Int, encrypted: Boolean, resultCode: Int, data: Intent) -> Unit,
+): (String, Int, Boolean) -> Unit {
     val context = LocalContext.current
     var host by rememberSaveable { mutableStateOf("") }
     var port by rememberSaveable { mutableStateOf(0) }
+    var encrypted by rememberSaveable { mutableStateOf(true) }
 
     val projection = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
-        if (result.resultCode == Activity.RESULT_OK && data != null) onGranted(host, port, result.resultCode, data)
+        if (result.resultCode == Activity.RESULT_OK && data != null) onGranted(host, port, encrypted, result.resultCode, data)
     }
     fun askProjection() {
         val manager = context.getSystemService(MediaProjectionManager::class.java)
@@ -34,9 +35,10 @@ fun rememberProjectionConsent(
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         askProjection()
     }
-    return { toHost, toPort ->
+    return { toHost, toPort, toEncrypted ->
         host = toHost
         port = toPort
+        encrypted = toEncrypted
         notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }

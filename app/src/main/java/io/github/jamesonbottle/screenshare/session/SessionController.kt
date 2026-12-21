@@ -4,6 +4,7 @@ import io.github.jamesonbottle.screenshare.capture.Capture
 import io.github.jamesonbottle.screenshare.capture.CaptureSink
 import io.github.jamesonbottle.screenshare.capture.CaptureSource
 import io.github.jamesonbottle.screenshare.input.InputSink
+import io.github.jamesonbottle.screenshare.net.PlainConnector
 import io.github.jamesonbottle.screenshare.net.StreamSender
 import io.github.jamesonbottle.screenshare.net.TlsConnector
 import io.github.jamesonbottle.screenshare.protocol.InputMessage
@@ -51,13 +52,23 @@ class SessionController(
         if (!on) input?.release()
     }
 
-    fun start(host: String, port: Int, source: CaptureSource, control: Boolean = false) {
+    // Asks before any plaintext link; only the UI's "Connect anyway" leads on to start(encrypted = false).
+    fun confirmUnencrypted(host: String, port: Int) {
         stop()
-        controlOn = control
+        _state.value = SessionState.ConfirmUnencrypted(host, port)
+    }
+
+    fun cancelUnencrypted() {
+        if (_state.value is SessionState.ConfirmUnencrypted) _state.value = SessionState.Idle
+    }
+
+    fun start(host: String, port: Int, source: CaptureSource, control: Boolean = false, encrypted: Boolean = true) {
+        stop()
+        controlOn = control && encrypted
         val session = Session()
         current = session
         _state.value = SessionState.Connecting
-        scope.launch { run(session, host, port, source) }
+        scope.launch { run(session, host, port, source, encrypted) }
     }
 
     fun stop() {
@@ -82,9 +93,9 @@ class SessionController(
         Unit
     }
 
-    private suspend fun run(session: Session, host: String, port: Int, source: CaptureSource) {
+    private suspend fun run(session: Session, host: String, port: Int, source: CaptureSource, encrypted: Boolean) {
         val end = try {
-            stream(session, host, port, source)
+            stream(session, host, port, source, encrypted)
         } catch (e: Exception) {
             coroutineContext.job.ensureActive()
             SessionState.Error(e.message ?: e.javaClass.simpleName)
@@ -99,16 +110,36 @@ class SessionController(
         }
     }
 
-    private suspend fun stream(session: Session, host: String, port: Int, source: CaptureSource): SessionState {
-        val link = withContext(io) { TlsConnector.connect(session.socket, host, port) }
-        val sender = StreamSender(link.socket.inputStream, link.socket.outputStream, io)
+    private suspend fun stream(
+        session: Session,
+        host: String,
+        port: Int,
+        source: CaptureSource,
+        encrypted: Boolean,
+    ): SessionState {
+        var certSha256: ByteArray? = null
+        val socket = withContext(io) {
+            if (encrypted) {
+                val link = TlsConnector.connect(session.socket, host, port)
+                certSha256 = link.certSha256
+                link.socket
+            } else {
+                PlainConnector.connect(session.socket, host, port)
+            }
+        }
+        val sender = StreamSender(socket.getInputStream(), socket.getOutputStream(), io)
         val hello = source.hello()
         sender.sendHello(hello)
         session.sender = sender
-        show(session, SessionState.ConfirmCode(PairingCode.compute(link.certSha256, hello.nonce)))
+        val cert = certSha256
+        show(
+            session,
+            if (cert == null) SessionState.WaitingForAllow
+            else SessionState.ConfirmCode(PairingCode.compute(cert, hello.nonce)),
+        )
         if (!sender.awaitDecision()) return SessionState.Error("The PC declined the connection")
-        show(session, SessionState.Streaming(encrypted = true))
-        return send(session, sender, source, hello.input)
+        show(session, SessionState.Streaming(encrypted))
+        return send(session, sender, source, inputAllowed = encrypted && hello.input)
     }
 
     // Captures and sends until the PC leaves, the capture ends or stop() is called.

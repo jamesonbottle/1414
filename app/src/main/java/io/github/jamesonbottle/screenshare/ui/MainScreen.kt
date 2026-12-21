@@ -34,12 +34,16 @@ import io.github.jamesonbottle.screenshare.session.SessionState
 fun MainScreen(
     state: SessionState,
     pcs: List<FoundPc>,
-    onStart: (String, Int) -> Unit,
+    onStart: (String, Int, Boolean) -> Unit,
     onStop: () -> Unit,
     control: Boolean,
     inputServiceOn: Boolean,
     onControl: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    manualEncrypted: Boolean,
+    onManualEncrypted: (Boolean) -> Unit,
+    onConfirmUnencrypted: (String, Int) -> Unit,
+    onCancelUnencrypted: () -> Unit,
 ) {
     var host by rememberSaveable { mutableStateOf("") }
     var port by rememberSaveable { mutableStateOf("") }
@@ -54,12 +58,10 @@ fun MainScreen(
             is SessionState.Idle, is SessionState.Error -> {
                 Text(stringResource(if (pcs.isEmpty()) R.string.searching else R.string.pcs_found))
                 pcs.forEach { pc ->
-                    // Unencrypted PCs cannot be chosen until M7 adds the plaintext link and its warning.
                     OutlinedButton(
-                        onClick = { onStart(pc.host, pc.port) },
-                        enabled = pc.encrypted,
+                        onClick = { onStart(pc.host, pc.port, pc.encrypted) },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(pc.name) }
+                    ) { Text(if (pc.encrypted) pc.name else stringResource(R.string.pc_unencrypted, pc.name)) }
                 }
                 Text(stringResource(R.string.manual_title), style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
@@ -77,23 +79,46 @@ fun MainScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.encrypted_switch))
+                    Switch(checked = manualEncrypted, onCheckedChange = onManualEncrypted)
+                }
                 Button(
-                    onClick = { portNumber?.let { onStart(host, it) } },
+                    onClick = { portNumber?.let { onStart(host, it, manualEncrypted) } },
                     enabled = host.isNotEmpty() && portNumber != null,
                 ) { Text(stringResource(R.string.start)) }
                 if (state is SessionState.Error) {
                     Text(state.message, color = MaterialTheme.colorScheme.error)
                 }
             }
+            is SessionState.ConfirmUnencrypted -> {
+                Text(stringResource(R.string.unencrypted_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.unencrypted_message), color = MaterialTheme.colorScheme.error)
+                Button(onClick = { onConfirmUnencrypted(state.host, state.port) }) {
+                    Text(stringResource(R.string.unencrypted_connect))
+                }
+                OutlinedButton(onClick = onCancelUnencrypted) { Text(stringResource(R.string.cancel)) }
+            }
             is SessionState.Connecting -> Text(stringResource(R.string.connecting))
+            is SessionState.WaitingForAllow -> Text(stringResource(R.string.waiting_allow))
             is SessionState.ConfirmCode -> {
                 Text(stringResource(R.string.confirm_code))
                 Text(state.code, style = MaterialTheme.typography.displayLarge)
             }
-            is SessionState.Streaming -> Text(stringResource(R.string.connected))
+            is SessionState.Streaming -> {
+                Text(stringResource(R.string.connected))
+                if (!state.encrypted) {
+                    Text(stringResource(R.string.unencrypted_title), color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
         ControlSection(control, inputServiceOn, onControl, onOpenAccessibilitySettings)
-        if (state !is SessionState.Idle && state !is SessionState.Error) {
+        if (state !is SessionState.Idle && state !is SessionState.Error &&
+            state !is SessionState.ConfirmUnencrypted
+        ) {
             Button(onClick = onStop) { Text(stringResource(R.string.stop)) }
         }
     }
