@@ -11,7 +11,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
-- [ ] M4 Capture - rewritten 2026-12-22 (ProjectionConsent, ScreenCaptureService, CaptureTicket, ScreenMirror, ScreenEncoder, AccessUnits); tick after CI; never run on a device
+- [x] M4 Capture - rewritten 2026-12-22 (ProjectionConsent, ScreenCaptureService, CaptureTicket, ScreenMirror, ScreenEncoder, AccessUnits); CI green (run 50915700536); never run on a device
 - [ ] M5 Polish - RequestKeyframe, Bye, notification Stop, error states all in the code; tick after a device check
 - [ ] M6 Input - InputMessage, InputSink, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch written; tick after a device check
 - [ ] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; tick after a device check
