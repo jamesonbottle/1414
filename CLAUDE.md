@@ -112,7 +112,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - capture/ScreenCaptureService.kt - foreground service (type mediaProjection), started after Accept: startForeground first, then getMediaProjection, callback, VideoEncoder, VirtualDisplay; notification Stop and projection onStop end the session
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
 - encode/EncoderConfig.kt - size (long side 1920 at most, multiples of 16), 30 fps, bitrate 2-12 Mbit/s
-- encode/VideoEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, repeats still frames, SPS and PPS before every IDR; requestKeyframe
+- encode/VideoEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder (the display may refresh at 60 to 120 Hz), repeats still frames, SPS and PPS before every IDR; requestKeyframe
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list with `encrypted` from TXT `tls` (only an explicit `0` means plaintext; absent or junk = encrypted)
 - net/TlsConnector.kt - SSLSocket TLS 1.3 over a caller-owned Socket; TrustManager skips chain check on purpose; returns the leaf cert SHA-256; the pairing code is the authentication
 - net/PlainConnector.kt - plain Socket to the PC with a connect timeout; no cert, so no pairing code; used only behind ConfirmUnencrypted
@@ -140,6 +140,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - encode/EncoderConfigTest.kt - scaling, alignment, bitrate limits
 
 ## Gotchas
+
+- Frame rate - KEY_FRAME_RATE is only a hint for Surface input; without max-fps-to-encoder the encoder takes every display frame, the PC queue overflows and video drops to a few blocky fps; the PC stats line (1313) shows `in` fps
 
 - Projection token - single-use on Android 14+: new consent per session; one createVirtualDisplay per projection; Callback must be registered first
 - Service start - happens at Accept; if the app is in the background then, Android may refuse it and the session ends with an error

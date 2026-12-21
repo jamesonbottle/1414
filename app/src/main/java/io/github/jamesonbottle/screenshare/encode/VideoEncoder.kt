@@ -65,6 +65,9 @@ class VideoEncoder(
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
             setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
+            // The display may refresh at 60 to 120 Hz and feeds every frame to the Surface; KEY_FRAME_RATE is
+            // only a hint. Without a cap the PC gets 2 to 4 times too many frames and the bitrate is spread thin.
+            setFloat(KEY_MAX_FPS_TO_ENCODER, config.fps.toFloat())
             // A still screen produces no new frames; repeat so keyframes keep coming.
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / config.fps * 3)
         }
@@ -110,5 +113,9 @@ class VideoEncoder(
     private companion object {
         const val TAG = "VideoEncoder"
         const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
+
+        // MediaFormat.KEY_MAX_FPS_TO_ENCODER; the literal keeps this building on any compileSdk and
+        // codecs that do not know the key ignore it.
+        const val KEY_MAX_FPS_TO_ENCODER = "max-fps-to-encoder"
     }
 }
