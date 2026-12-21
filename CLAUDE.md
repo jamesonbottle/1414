@@ -5,7 +5,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M3 works on devices; M4 code done, CI green (38 tests); M6 CI green; M7 code written, CI green
+- State - M3 works on devices; M4 code done, CI green (45 tests); M6 CI green; M7 code written, CI green
 - Untested - capture and encoder have never run on a device; no Android SDK in the authoring sandbox, CI is the only Android build
 - Next - check M4 to M7 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
@@ -18,7 +18,8 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Rules
 
-- Git - commit and push straight to `main`; do not create branches or pull requests; the only branches are `main`, `m1-protocol` and `debug`
+- Git - commit and push straight to `main`; do not create branches or pull requests; existing branches are `main` and `m1-protocol`; `debug` is created when first needed
+- Rewrite - add code only to things clearly unfinished; a part with a defect is rewritten from scratch (new design, delete the old), not patched; no chains of small bugfixes
 - Debug branch - every debug or diagnostic feature (recorders, dumps, extra logging, test-only buttons or overlays) goes on a separate `debug` branch, never on `main`; push it there even though other work goes straight to `main`; if `debug` does not exist yet, create it from `main` and have CI publish it as pre-release `debug-N`
 - Platform first - before writing any file, check whether Android or Jetpack already ships the thing; log the choice under Decisions
 - One file = one thing; small files; no DI framework; no logging framework (use `Log`)
