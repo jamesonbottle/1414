@@ -18,7 +18,8 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Rules
 
-- Git - commit and push straight to `main`; do not create branches or pull requests; the only branches are `main` and `m1-protocol`
+- Git - commit and push straight to `main`; do not create branches or pull requests; the only branches are `main`, `m1-protocol` and `debug`
+- Debug branch - every debug or diagnostic feature (recorders, dumps, extra logging, test-only buttons or overlays) goes on a separate `debug` branch, never on `main`; push it there even though other work goes straight to `main`; if `debug` does not exist yet, create it from `main` and have CI publish it as pre-release `debug-N`
 - Platform first - before writing any file, check whether Android or Jetpack already ships the thing; log the choice under Decisions
 - One file = one thing; small files; no DI framework; no logging framework (use `Log`)
 - Docs style - "thing - what does"; no prose
