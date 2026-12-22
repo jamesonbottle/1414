@@ -120,7 +120,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - gradle/wrapper/gradle-wrapper.properties - Gradle 9.6.1 with SHA-256 pin
 - gradle/wrapper/gradle-wrapper.jar, gradlew, gradlew.bat - Gradle wrapper (checksum-verified)
 - docs/PROTOCOL.md - wire spec shared with 1313
-- .github/workflows/ci.yml - ubuntu-latest: Test, Test summary (per-class counts from the XML results), Lint, Assemble as separate steps (each runs even if an earlier one failed), upload APK; on push to main also a GitHub release `build-N` with screenshare-sender-debug.apk (public, no account needed)
+- .github/workflows/ci.yml - ubuntu-latest: Test, Test summary (per-class counts from the XML results), Lint, Assemble as separate steps (each runs even if an earlier one failed), upload APK; on push to main also a GitHub release `build-N` with screenshare-sender-debug.apk (public, no account needed); on `debug` a pre-release `debug-N`
 
 ### app (single module)
 
@@ -147,6 +147,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - capture/PlaybackRecord.kt - AudioRecord over AudioPlaybackCapture, 48 kHz stereo 16-bit
 - encode/VideoCodec.kt - H.264 or H.265: Hello name, label, MIME, keyframe and parameter-set NAL checks
 - encode/VideoEncoders.kt - which codecs the phone can encode, creates the encoder
+- debug/EncoderDump.kt - `debug` branch only: saves the first 10 s of each session's encoder output to Downloads/screenshare-encoder-*.bin
+- debug/EncoderRecording.kt - `debug` branch only: the recording's byte format
 - encode/AudioCodec.kt - AAC or Opus: Hello name, label, MIME, samples per packet
 - encode/AudioConfig.kt - typed audio bitrate → bit/s (64-320 kbps, empty 128), codec, sample rate, channels
 - encode/AudioEncoder.kt - own thread: AudioRecord → MediaCodec → AAC-LC ADTS frames or Opus packets with ptsUs on the video's clock and zero
@@ -192,6 +194,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - input/GesturePlannerTest.kt - one step at a time, double tap, scroll accumulation, release, cancel
 - encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output
 - encode/VideoCodecTest.kt - HEVC keyframe types, parameter sets, queue start, Hello `videoCodec`
+- debug/EncoderRecordingTest.kt - `debug` branch only: record layout
 - encode/AdtsTest.kt - header bytes
 - encode/AudioConfigTest.kt - automatic and clamped bitrate
 

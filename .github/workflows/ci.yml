@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, debug]
   pull_request:
 
 concurrency:
@@ -61,14 +61,20 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
 
       # Every green push to main becomes a release anyone can download without an account.
+      # The debug branch publishes a pre-release `debug-N` instead, so it never becomes "latest".
       - name: Release
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="build-${{ github.run_number }}"
+          flags=()
+          if [ "${{ github.ref_name }}" = debug ]; then
+            tag="debug-${{ github.run_number }}"
+            flags=(--prerelease)
+          fi
           cp app/build/outputs/apk/debug/*.apk screenshare-sender-debug.apk
-          gh release create "$tag" screenshare-sender-debug.apk \
+          gh release create "$tag" screenshare-sender-debug.apk "${flags[@]}" \
             --target "${{ github.sha }}" \
             --title "Sender $tag" \
             --notes "Android sender, debug-signed APK for sideloading. Commit ${{ github.sha }}."

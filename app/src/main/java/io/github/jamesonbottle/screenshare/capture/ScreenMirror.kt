@@ -8,6 +8,7 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.Looper
+import io.github.jamesonbottle.screenshare.debug.EncoderDump
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import io.github.jamesonbottle.screenshare.encode.AudioEncoder
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
@@ -45,6 +46,7 @@ class ScreenMirror(
                 onAccessUnit = sink::onAccessUnit,
                 onInfo = sink::onEncoder,
                 onError = { message -> main.post { sink.onEnded(message) } },
+                dump = EncoderDump(context, config),
             )
             encoder = created
             display = projection.createVirtualDisplay(

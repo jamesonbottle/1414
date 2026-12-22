@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
+import io.github.jamesonbottle.screenshare.debug.EncoderDump
 
 // H.264 or H.265 from an input Surface. After the constructor, every codec call happens on the encoder's own
 // thread, so callbacks, keyframe requests and release cannot race. onAccessUnit and onError run there.
@@ -16,6 +17,7 @@ class ScreenEncoder(
     onAccessUnit: (ptsUs: Long, accessUnit: ByteArray) -> Unit,
     private val onError: (String) -> Unit,
     private val onInfo: (EncoderInfo) -> Unit,
+    private val dump: EncoderDump? = null,
 ) {
     private val thread = HandlerThread("ScreenEncoder").apply { start() }
     private val handler = Handler(thread.looper)
@@ -60,6 +62,7 @@ class ScreenEncoder(
         handler.post {
             if (released) return@post
             released = true
+            dump?.save()
             try {
                 codec.stop()
             } catch (e: IllegalStateException) {
@@ -106,6 +109,7 @@ class ScreenEncoder(
             if (released) return
             try {
                 val info = codec.codecInfo
+                dump?.text("${info.name}: $format")
                 onInfo(
                     EncoderInfo(
                         name = info.name,
@@ -128,6 +132,7 @@ class ScreenEncoder(
                 buffer.position(info.offset).limit(info.offset + info.size)
                 val data = ByteArray(info.size).also { buffer.get(it) }
                 codec.releaseOutputBuffer(index, false)
+                dump?.buffer(data, info.presentationTimeUs, info.flags)
                 units.add(
                     data,
                     info.presentationTimeUs,
