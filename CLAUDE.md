@@ -5,9 +5,9 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10 and M12 done; M13 (keyboard) planned only
-- Untested - M9, M10 and M12 (audio) on devices; no Android SDK in the authoring sandbox, CI is the only Android build
-- Next - check M9, M10 and M12 on devices
+- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10 and M12 done; M13 (keyboard) and M15 (Opus) planned only
+- Untested - M9 and M10 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
+- Next - check M9 and M10 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
@@ -19,10 +19,12 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [x] M9 Custom bitrate and resolution, 30 or 60 fps - phone only, fixed for a session, saved (StreamSettings, SettingsStore, EncoderConfig); not checked on devices; PC side is 1313 M9
 - [x] M10 Phone owns encryption, control only on the PC, manual address removed - Encryption switch applies to the tapped PC; Allow-control switch replaced by accessibility service status; not checked on devices; PC side is 1313 M10
 - M11 - PC only (1313: window takes the video's shape)
-- [x] M12 Audio - AudioPlaybackCapture → AAC-LC ADTS, 64-320 kbps field (empty = 128), saved; audio and video ptsUs share one zero; audio written before queued video; no audio if RECORD_AUDIO is refused; CI green (run 51050667278); not checked on devices; PC side is 1313 M12
+- [x] M12 Audio - AudioPlaybackCapture → AAC-LC ADTS, 64-320 kbps field (empty = 128), saved; audio and video ptsUs share one zero; audio written before queued video; no audio if RECORD_AUDIO is refused; CI green (run 51050667278); checked on devices (user check 2026-12-22); PC side is 1313 M12
 - [ ] M13 Keyboard input from the PC (plan only) - text and editing keys into the focused field
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 - M14 Constant frame rate and bitrate switches - dropped (user choice 2026-12-22, current behavior is fine): no native MediaCodec setting holds either on a still screen; frame repeats are limited, CBR does not pad
+- [ ] M15 Opus audio (plan only) - audio codec dropdown (AAC default, Opus) beside the audio bitrate field, saved with the stream settings
+  - Encode - MediaCodec Opus encoder, 20 ms packets, no ADTS header; Hello `audio` names the codec; PC side is 1313 M15, whose playback check comes first
 
 ## Rules
 
