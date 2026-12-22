@@ -5,7 +5,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9 and M10 done; M12 (audio) and M13 (keyboard) planned only
+- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9 and M10 done; M12 (audio), M13 (keyboard) and M14 (constant fps and bitrate) planned only
 - Untested - M9 and M10 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
 - Next - check M9 and M10 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
@@ -25,6 +25,10 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
   - Send - audio frame types from the reserved 10-1F (PROTOCOL.md in both repos); audio must not wait behind queued video; PC side is 1313 M12
 - [ ] M13 Keyboard input from the PC (plan only) - text and editing keys into the focused field
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
+- [ ] M14 Constant frame rate and constant bitrate switches (plan only) - Android only, saved with the stream settings, fixed for a session
+  - Bitrate - on: BITRATE_MODE_CBR (what ScreenEncoder always uses now); off: BITRATE_MODE_VBR
+  - Frame rate - on: the chosen 30 or 60 fps even on a still screen; off: frames only when the screen changes
+  - Check - KEY_REPEAT_PREVIOUS_FRAME_AFTER alone may not hold a steady rate on a still screen; a timed GL stage before the encoder may be needed; verify on device
 
 ## Rules
 
