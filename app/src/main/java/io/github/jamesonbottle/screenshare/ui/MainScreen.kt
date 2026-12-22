@@ -37,6 +37,7 @@ import io.github.jamesonbottle.screenshare.encode.AudioCodec
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
 import io.github.jamesonbottle.screenshare.encode.StreamSettings
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.session.SessionState
 import io.github.jamesonbottle.screenshare.stats.VideoStats
@@ -57,6 +58,7 @@ fun MainScreen(
     settings: StreamSettings,
     config: EncoderConfig,
     onSettings: (StreamSettings) -> Unit,
+    hevcAvailable: Boolean,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -79,7 +81,7 @@ fun MainScreen(
                     Text(stringResource(R.string.encrypted_switch))
                     Switch(checked = encrypted, onCheckedChange = onEncrypted)
                 }
-                SettingsSection(settings, config, onSettings)
+                SettingsSection(settings, config, onSettings, hevcAvailable)
                 if (state is SessionState.Error) {
                     Text(state.message, color = MaterialTheme.colorScheme.error)
                 }
@@ -121,7 +123,13 @@ private fun SettingsSection(
     settings: StreamSettings,
     config: EncoderConfig,
     onSettings: (StreamSettings) -> Unit,
+    hevcAvailable: Boolean,
 ) {
+    if (hevcAvailable) {
+        CodecMenu(R.string.video_codec_choice, VideoCodec.entries, settings.videoCodec, VideoCodec::label) {
+            onSettings(settings.copy(videoCodec = it))
+        }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         SideField(settings.width, R.string.width_label, Modifier.weight(1f)) {
             onSettings(settings.copy(width = it))
@@ -141,7 +149,9 @@ private fun SettingsSection(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth(),
     )
-    CodecMenu(settings.audioCodec) { onSettings(settings.copy(audioCodec = it)) }
+    CodecMenu(R.string.audio_codec_choice, AudioCodec.entries, settings.audioCodec, AudioCodec::label) {
+        onSettings(settings.copy(audioCodec = it))
+    }
     OutlinedTextField(
         value = settings.audioKbps,
         onValueChange = { text -> onSettings(settings.copy(audioKbps = text.filter { it in '0'..'9' }.take(3))) },
@@ -161,7 +171,14 @@ private fun SettingsSection(
         }
     }
     Text(
-        stringResource(R.string.will_send, config.width, config.height, config.fps, config.bitrate / 1e6),
+        stringResource(
+            R.string.will_send,
+            config.codec.label,
+            config.width,
+            config.height,
+            config.fps,
+            config.bitrate / 1e6,
+        ),
         style = MaterialTheme.typography.bodySmall,
     )
     Text(
@@ -171,16 +188,16 @@ private fun SettingsSection(
 }
 
 @Composable
-private fun CodecMenu(selected: AudioCodec, onSelect: (AudioCodec) -> Unit) {
+private fun <T> CodecMenu(title: Int, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.audio_codec_choice, selected.label))
+            Text(stringResource(title, label(selected)))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            AudioCodec.entries.forEach { codec ->
+            options.forEach { codec ->
                 DropdownMenuItem(
-                    text = { Text(codec.label) },
+                    text = { Text(label(codec)) },
                     onClick = {
                         onSelect(codec)
                         open = false
@@ -213,7 +230,7 @@ private fun StatsSection(stats: VideoStats) {
             Text(stringResource(R.string.stats_no_encoder), style = style)
         } else {
             val kind = stringResource(if (encoder.hardware) R.string.stats_hardware else R.string.stats_software)
-            Text(stringResource(R.string.stats_encoder, encoder.name, kind), style = style)
+            Text(stringResource(R.string.stats_encoder, encoder.codec.label, encoder.name, kind), style = style)
             Text(
                 stringResource(
                     R.string.stats_picture,

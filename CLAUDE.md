@@ -5,9 +5,9 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10, M12 and M15 done; M13 (keyboard) and M16 (HEVC) planned only
-- Untested - M9 and M10 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
-- Next - check M9 and M10 on devices
+- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10, M12, M15 and M16 done; M13 (keyboard) planned only
+- Untested - M9, M10 and M16 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
+- Next - check M9, M10 and M16 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
@@ -24,8 +24,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 - M14 Constant frame rate and bitrate switches - dropped (user choice 2026-12-22, current behavior is fine): no native MediaCodec setting holds either on a still screen; frame repeats are limited, CBR does not pad
 - [x] M15 Opus audio - codec dropdown (AAC default), saved; MediaCodec Opus encoder, 20 ms packets, Hello `audio.codec`; checked on devices (user check 2026-12-22); PC side is 1313 M15
-- [ ] M16 H.265 (HEVC) video (plan only) - video codec dropdown (H.264 default, H.265), saved; offered only if the phone has an HEVC encoder
-  - Encode - MediaCodec video/hevc with input Surface; VPS, SPS and PPS before every keyframe; keyframe checks in AccessUnits and VideoQueue read HEVC NAL types; Hello names the codec; PC side is 1313 M16, whose playback check comes first
+- [x] M16 H.265 (HEVC) video - video codec dropdown (H.264 default), saved, shown only with a hardware HEVC encoder; MediaCodec video/hevc, HEVC keyframe and parameter set checks, Hello `videoCodec`, hint on Reject; not checked on devices; PC side is 1313 M16
 
 ## Rules
 
@@ -52,7 +51,7 @@ Why minSdk 34 - MediaProjection single-use token and foreground-service type rul
 
 ## Pipeline
 
-MediaProjection → VirtualDisplay → MediaCodec input Surface (H.264) → StreamSender → SSLSocket (TLS 1.3) → PC
+MediaProjection → VirtualDisplay → MediaCodec input Surface (H.264 or H.265) → StreamSender → SSLSocket (TLS 1.3) → PC
 
 Audio: the same MediaProjection → AudioRecord → AudioEncoder (AAC) → StreamSender
 
@@ -68,7 +67,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 
 - Capture area - MediaProjectionConfig.createConfigForDefaultDisplay (whole screen only) - user choice of a single app (size and input coordinates would not match)
 - Capture - MediaProjection + VirtualDisplay in a foreground service of type mediaProjection - ImageReader (raw frames, needs own encoding); MediaRecorder (writes files, not a stream)
-- Encode - MediaCodec H.264 with input Surface (hardware) - software encoders, third-party libs
+- Encode - MediaCodec H.264 or H.265 with input Surface (hardware) - software encoders, third-party libs
+- H.265 availability - MediaCodecList, hardware encoders only - any HEVC encoder (the software one cannot keep up)
 - Audio capture - AudioPlaybackCapture (media, game, unknown usages) - REMOTE_SUBMIX (system only); microphone (not the phone's sound)
 - Audio encode - MediaCodec AAC-LC, ADTS headers added by Adts - MediaMuxer (writes files); raw AAC with a config frame
 - Opus - MediaCodec audio/opus encoder (platform) - bundled libopus
@@ -152,13 +152,16 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - encode/StreamSettings.kt - width, height, bitrate and fps (30 or 60) as the user typed them; empty = automatic
 - encode/SettingsStore.kt - StreamSettings in SharedPreferences
 - encode/EncoderConfig.kt - settings and display size → size (always the display's shape: fitted into the typed limits, or long side 1920 at most in multiples of 16), fps, bitrate (1-50 Mbit/s, automatic 2-12)
-- encode/ScreenEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder, repeats still frames; all codec calls on its own thread; requestKeyframe; reports EncoderInfo on output format change
-- encode/AccessUnits.kt - encoder output → access units: SPS and PPS before every IDR, pts counted from the given origin
+- encode/VideoCodec.kt - H.264 or H.265: Hello name, label, MIME
+- encode/HevcEncoder.kt - name of the hardware H.265 encoder, if any
+- encode/NalUnits.kt - keyframe and parameter set detection for both codecs
+- encode/ScreenEncoder.kt - MediaCodec H.264 or H.265: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder, repeats still frames; all codec calls on its own thread; requestKeyframe; reports EncoderInfo on output format change
+- encode/AccessUnits.kt - encoder output → access units: parameter sets before every keyframe, pts counted from the given origin
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list
 - net/ReachablePcs.kt - keeps only the found PCs that accept a TCP connection
 - net/TlsConnector.kt - SSLSocket TLS 1.3 over a caller-owned Socket; TrustManager skips chain check on purpose; returns the leaf cert SHA-256; the pairing code is the authentication
 - net/PlainConnector.kt - plain Socket to the PC with a connect timeout; no cert, so no pairing code; used only behind ConfirmUnencrypted
-- net/VideoQueue.kt - bounded video payloads: starts at an IDR, drops until the next one when full, reports the first drop (keyframe request)
+- net/VideoQueue.kt - bounded video payloads: starts at a keyframe, drops until the next one when full, reports the first drop (keyframe request)
 - net/SenderCounters.kt - cumulative offered, sent, bytes, dropped, keyframe requests, queued
 - net/StreamSender.kt - writes Hello, Video (from VideoQueue), Bye frames, nothing after Bye; a failure either way closes the link and is thrown; reads Accept, Reject, RequestKeyframe, Bye; decodes 07-09 with InputMessage.decode and passes them to onInput (a malformed one is a protocol error); counters()
 - stats/VideoStats.kt - two SenderCounters and EncoderInfo → what the screen shows
@@ -186,6 +189,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - encode/EncoderConfigTest.kt - scaling, alignment, limits keeping the shape, automatic size and bitrate, fps
 - input/FrameMappingTest.kt - same shape, bars at the sides, bars above and below
 - input/GesturePlannerTest.kt - one step at a time, double tap, scroll accumulation, release, cancel
+- encode/NalUnitsTest.kt - H.265 keyframe types and VPS
 - encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output
 - encode/AdtsTest.kt - header bytes
 - encode/AudioConfigTest.kt - automatic and clamped bitrate
@@ -207,7 +211,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Plaintext - anyone on the LAN can watch the stream or answer as the PC; never auto-connect; ConfirmUnencrypted every time
 - Local network - without ACCESS_LOCAL_NETWORK (API 37+) TCP connects time out
 - TrustManager - accept-all is deliberate; never ship without the pairing-code check; suppress lint with a comment pointing to PROTOCOL.md
-- SPS and PPS - encoder must prepend them to every IDR; the PC has no separate config frame
+- SPS and PPS (and VPS with H.265) - encoder must prepend them to every keyframe; the PC has no separate config frame
 - Unit tests and org.json - the platform stubs in android.jar throw "not mocked", so unit tests run the org.json:json library; the device runs the platform JSONObject, which coerces types (getInt("1920") works, getString(5) = "5"); HelloMessage.parse checks types itself so both behave alike
 - StreamSender.run - `onKeyframeRequest` is required and `onInput` defaults, so a trailing lambda binds to onInput; pass `onKeyframeRequest =` by name
 - Frame writes - FrameCodec.write is one write per frame but not thread-safe; StreamSender must serialize its sends

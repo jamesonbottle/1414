@@ -9,8 +9,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.jamesonbottle.screenshare.App
+import io.github.jamesonbottle.screenshare.encode.HevcEncoder
 import io.github.jamesonbottle.screenshare.encode.SettingsStore
 import io.github.jamesonbottle.screenshare.encode.StreamSettings
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.net.PcDiscovery
 import io.github.jamesonbottle.screenshare.net.answering
@@ -35,7 +37,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = SettingsStore(application)
 
     // Resolution, bitrate and fps: saved on every change, read when a session starts.
-    var settings by mutableStateOf(store.load())
+    // H.265 is offered only with a hardware encoder for it.
+    val hevcAvailable = HevcEncoder.name != null
+
+    var settings by mutableStateOf(
+        store.load().let { if (hevcAvailable) it else it.copy(videoCodec = VideoCodec.H264) },
+    )
         private set
 
     fun change(new: StreamSettings) {

@@ -21,8 +21,8 @@
     <string name="connected">Connected to the PC</string>
     <string name="cancel">Cancel</string>
     <string name="waiting_allow">Tap Allow on the PC.</string>
-    <string name="stats_no_encoder">H.264 · encoder not reported yet</string>
-    <string name="stats_encoder">H.264 · %1$s (%2$s)</string>
+    <string name="stats_no_encoder">Encoder not reported yet</string>
+    <string name="stats_encoder">%1$s · %2$s (%3$s)</string>
     <string name="stats_hardware">hardware</string>
     <string name="stats_software">software</string>
     <string name="stats_picture">%1$dx%2$d · target %3$.1f Mbit/s · actual %4$.1f Mbit/s</string>
@@ -33,8 +33,9 @@
     <string name="bitrate_label">Bitrate (Mbit/s, 1–50)</string>
     <string name="automatic">Automatic</string>
     <string name="fps_choice">%1$d fps</string>
-    <string name="will_send">Will send %1$dx%2$d · %3$d fps · %4$.1f Mbit/s</string>
+    <string name="will_send">Will send %1$s %2$dx%3$d · %4$d fps · %5$.1f Mbit/s</string>
     <string name="audio_bitrate_label">Audio bitrate (kbit/s, 64–320)</string>
     <string name="will_send_audio">Audio: %1$s %2$d kbit/s, if recording is allowed</string>
+    <string name="video_codec_choice">Video codec: %1$s ▾</string>
     <string name="audio_codec_choice">Audio codec: %1$s ▾</string>
 </resources>

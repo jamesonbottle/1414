@@ -4,6 +4,7 @@ import io.github.jamesonbottle.screenshare.capture.Capture
 import io.github.jamesonbottle.screenshare.capture.CaptureSink
 import io.github.jamesonbottle.screenshare.capture.CaptureSource
 import io.github.jamesonbottle.screenshare.encode.EncoderInfo
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import io.github.jamesonbottle.screenshare.input.InputSink
 import io.github.jamesonbottle.screenshare.net.PlainConnector
 import io.github.jamesonbottle.screenshare.net.StreamSender
@@ -126,8 +127,8 @@ class SessionController(
                 PlainConnector.connect(session.socket, host, port)
             }
         }
-        val sender = StreamSender(socket.getInputStream(), socket.getOutputStream(), io)
         val hello = source.hello()
+        val sender = StreamSender(socket.getInputStream(), socket.getOutputStream(), io, codec = hello.videoCodec)
         sender.sendHello(hello)
         session.sender = sender
         val cert = certSha256
@@ -136,7 +137,15 @@ class SessionController(
             if (cert == null) SessionState.WaitingForAllow
             else SessionState.ConfirmCode(PairingCode.compute(cert, hello.nonce)),
         )
-        if (!sender.awaitDecision()) return SessionState.Error("The PC declined the connection")
+        if (!sender.awaitDecision()) {
+            // Reject carries no reason; a PC without an H.265 decoder sends it too.
+            val hint = if (hello.videoCodec == VideoCodec.H265) {
+                ". If it says H.265 is not available, choose H.264"
+            } else {
+                ""
+            }
+            return SessionState.Error("The PC declined the connection$hint")
+        }
         show(session, SessionState.Streaming(encrypted))
         val inputAllowed = encrypted && hello.input
         if (inputAllowed && current === session) input?.setFrame(hello.width, hello.height)

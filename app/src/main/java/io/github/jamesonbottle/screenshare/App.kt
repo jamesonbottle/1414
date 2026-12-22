@@ -35,7 +35,7 @@ class App : Application() {
                 val name = Build.MODEL.filterNot { it.isISOControl() }
                     .take(HelloMessage.MAX_NAME_LENGTH)
                     .ifBlank { "Android phone" }
-                return HelloMessage.create(name, config.width, config.height, config.fps, input = allowInput && InputService.instance != null, audio = audio)
+                return HelloMessage.create(name, config.width, config.height, config.fps, input = allowInput && InputService.instance != null, audio = audio, videoCodec = config.codec)
             }
 
             override fun start(sink: CaptureSink): Capture =
