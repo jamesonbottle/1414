@@ -1,8 +1,9 @@
 package io.github.jamesonbottle.screenshare.encode
 
-// What the user chose, as typed. An empty field means automatic.
+// What the user chose, as typed. An empty field means automatic; one of width and height follows the screen's shape.
 data class StreamSettings(
-    val longSide: String = "",
+    val width: String = "",
+    val height: String = "",
     val bitrateMbps: String = "",
     val fps: Int = FPS_CHOICES.first(),
 ) {

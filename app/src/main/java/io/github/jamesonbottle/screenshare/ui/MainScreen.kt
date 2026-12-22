@@ -113,15 +113,14 @@ private fun SettingsSection(
     config: EncoderConfig,
     onSettings: (StreamSettings) -> Unit,
 ) {
-    OutlinedTextField(
-        value = settings.longSide,
-        onValueChange = { text -> onSettings(settings.copy(longSide = text.filter { it in '0'..'9' }.take(4))) },
-        label = { Text(stringResource(R.string.resolution_label)) },
-        placeholder = { Text(stringResource(R.string.automatic)) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = Modifier.fillMaxWidth(),
-    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        SideField(settings.width, R.string.width_label, Modifier.weight(1f)) {
+            onSettings(settings.copy(width = it))
+        }
+        SideField(settings.height, R.string.height_label, Modifier.weight(1f)) {
+            onSettings(settings.copy(height = it))
+        }
+    }
     OutlinedTextField(
         value = settings.bitrateMbps,
         onValueChange = { text ->
@@ -145,6 +144,19 @@ private fun SettingsSection(
     Text(
         stringResource(R.string.will_send, config.width, config.height, config.fps, config.bitrate / 1e6),
         style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun SideField(value: String, label: Int, modifier: Modifier, onValue: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { text -> onValue(text.filter { it in '0'..'9' }.take(4)) },
+        label = { Text(stringResource(label)) },
+        placeholder = { Text(stringResource(R.string.automatic)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier,
     )
 }
 

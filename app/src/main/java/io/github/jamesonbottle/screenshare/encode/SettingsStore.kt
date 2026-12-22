@@ -9,7 +9,8 @@ class SettingsStore(context: Context) {
     fun load(): StreamSettings {
         val defaults = StreamSettings()
         return StreamSettings(
-            longSide = preferences.getString(LONG_SIDE, null) ?: defaults.longSide,
+            width = preferences.getString(WIDTH, null) ?: defaults.width,
+            height = preferences.getString(HEIGHT, null) ?: defaults.height,
             bitrateMbps = preferences.getString(BITRATE, null) ?: defaults.bitrateMbps,
             fps = preferences.getInt(FPS, defaults.fps).takeIf { it in StreamSettings.FPS_CHOICES } ?: defaults.fps,
         )
@@ -17,14 +18,16 @@ class SettingsStore(context: Context) {
 
     fun save(settings: StreamSettings) {
         preferences.edit()
-            .putString(LONG_SIDE, settings.longSide)
+            .putString(WIDTH, settings.width)
+            .putString(HEIGHT, settings.height)
             .putString(BITRATE, settings.bitrateMbps)
             .putInt(FPS, settings.fps)
             .apply()
     }
 
     private companion object {
-        const val LONG_SIDE = "long_side"
+        const val WIDTH = "width"
+        const val HEIGHT = "height"
         const val BITRATE = "bitrate_mbps"
         const val FPS = "fps"
     }

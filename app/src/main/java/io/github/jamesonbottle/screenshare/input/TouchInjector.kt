@@ -15,19 +15,35 @@ class TouchInjector(
     private var boundTo: InputService? = null
     private var stroke: StrokeDescription? = null // the segment the next one continues
     private var generation = 0 // callbacks from before a service change are ignored
+    private var frameWidth = 0
+    private var frameHeight = 0
+
+    override fun setFrame(width: Int, height: Int) {
+        frameWidth = width
+        frameHeight = height
+    }
 
     override fun handle(message: InputMessage) {
         val service = service() ?: return
+        if (frameWidth <= 0 || frameHeight <= 0) return
+        val screen = service.screen() // read each time: it turns with the phone
+        val mapping = FrameMapping(frameWidth, frameHeight, screen.width(), screen.height())
         when (message) {
             is InputMessage.Pointer -> {
-                val at = Spot(message.x, message.y)
+                val raw = Spot(message.x, message.y)
+                // A press on a black bar is nothing; the planner then ignores its Move and Up.
+                if (message.action == InputMessage.POINTER_DOWN && !mapping.onScreen(raw)) return
+                val at = mapping.toScreen(raw)
                 when (message.action) {
                     InputMessage.POINTER_DOWN -> planner.down(at)
                     InputMessage.POINTER_MOVE -> planner.move(at)
                     InputMessage.POINTER_UP -> planner.up(at)
                 }
             }
-            is InputMessage.Scroll -> planner.scroll(Spot(message.x, message.y), message.dy)
+            is InputMessage.Scroll -> {
+                val at = Spot(message.x, message.y)
+                if (mapping.onScreen(at)) planner.scroll(mapping.toScreen(at), mapping.dy(message.dy))
+            }
             is InputMessage.Nav -> service.global(
                 when (message.action) {
                     InputMessage.NAV_BACK -> AccessibilityService.GLOBAL_ACTION_BACK

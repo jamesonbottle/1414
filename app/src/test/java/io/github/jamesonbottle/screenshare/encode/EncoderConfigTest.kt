@@ -4,8 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class EncoderConfigTest {
-    private fun size(width: Int, height: Int, longSide: String = "") =
-        EncoderConfig.forDisplay(width, height, StreamSettings(longSide = longSide)).let { it.width to it.height }
+    private fun size(width: Int, height: Int, w: String = "", h: String = "") =
+        EncoderConfig.forDisplay(width, height, StreamSettings(width = w, height = h)).let { it.width to it.height }
 
     private fun bitrate(mbps: String, fps: Int = 30) =
         EncoderConfig.forDisplay(1080, 2400, StreamSettings(bitrateMbps = mbps, fps = fps)).bitrate
@@ -19,11 +19,21 @@ class EncoderConfigTest {
     }
 
     @Test
-    fun chosenLongSideKeepsTheShapeAndStaysInRange() {
-        assertEquals(576 to 1280, size(1080, 2400, "1280"))
-        assertEquals(1280 to 576, size(2400, 1080, "1280"))
-        assertEquals(1072 to 2400, size(1080, 2400, "9999"))
-        assertEquals(144 to 320, size(1080, 2400, "100"))
+    fun chosenWidthAndHeightAreUsedAsTyped() {
+        assertEquals(1920 to 1080, size(1080, 2400, "1920", "1080"))
+        assertEquals(1280 to 720, size(1080, 2400, "1280", "720"))
+    }
+
+    @Test
+    fun oneChosenSideTakesTheOtherFromTheScreen() {
+        assertEquals(720 to 1600, size(1080, 2400, w = "720"))
+        assertEquals(720 to 1600, size(1080, 2400, h = "1600"))
+    }
+
+    @Test
+    fun chosenSidesAreEvenAndInRange() {
+        assertEquals(1080 to 720, size(1080, 2400, "1081", "721"))
+        assertEquals(4096 to 144, size(1080, 2400, "9999", "10"))
     }
 
     @Test

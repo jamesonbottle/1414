@@ -74,7 +74,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Service handle - `InputService.instance` set in onServiceConnected, cleared in onUnbind (system creates the service, the app cannot) - bound service or broadcast
 - Encryption mode - owned by the phone: one Encryption switch, on at app start, not persisted; PC detects it from the first byte - PC-side switch advertised as TXT `tls`
 - Stream settings - SharedPreferences - DataStore (new dependency for three values)
-- Resolution choice - long side in pixels, display shape kept, never scaled up - free width x height (black bars, PC taps land wrong)
+- Resolution choice - width and height as typed (even, 144-4096); one empty follows the display shape; both empty = automatic; a different shape gives black bars, which FrameMapping removes from control coordinates - long side only
 - Session settings - on the phone, before a session only - PC-side or mid-stream controls (protocol change)
 - Encoder limits - bitrate clamped to VideoCapabilities.bitrateRange; an unsupported size or rate fails at configure with a message - blocking on areSizeAndRateSupported up front
 - Plaintext link - plain java.net.Socket in PlainConnector - TLS NULL cipher suite (TLS 1.3 has none)
@@ -118,6 +118,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - session/SessionController.kt - runs one session: TlsConnector, Hello, pairing code, wait Accept or Reject, start capture, send video until Bye, close, capture end or stop; closes sockets on the IO dispatcher; exposes StateFlow<SessionState> and StateFlow<VideoStats?> (once a second while streaming); forwards control frames to InputSink on the main thread, only if Hello `input` was true; releases the touch on stop and end. plaintext sessions use PlainConnector, have no pairing code and never take input
 - input/InputSink.kt - handle(InputMessage) and release(); what SessionController feeds
 - input/InputService.kt - AccessibilityService; holds `instance` while connected; thin wrapper over dispatchGesture, performGlobalAction and the screen size; no event handling
+- input/FrameMapping.kt - control coordinates over the video frame → screen coordinates, black bars removed
 - input/GesturePlanner.kt - control events → next gesture step, one at a time; queued taps; scrolls add up while a gesture runs
 - input/TouchInjector.kt - InputSink; performs planner steps (20 ms continued strokes, 200 ms swipe); Nav → global action; scales with WindowMetrics; no-op when the service is off
 - capture/Capture.kt - CaptureSource, CaptureSink, Capture: the seam between SessionController and screen capture
@@ -127,9 +128,9 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - capture/ScreenMirror.kt - MediaProjection → VirtualDisplay → ScreenEncoder, built whole or not at all; projection onStop ends the session
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
 - encode/EncoderInfo.kt - name, hardware flag, size and target bitrate of the running encoder
-- encode/StreamSettings.kt - resolution, bitrate and fps (30 or 60) as the user typed them; empty = automatic
+- encode/StreamSettings.kt - width, height, bitrate and fps (30 or 60) as the user typed them; empty = automatic
 - encode/SettingsStore.kt - StreamSettings in SharedPreferences
-- encode/EncoderConfig.kt - settings and display size → size (display shape, multiples of 16; automatic long side 1920 at most), fps, bitrate (1-50 Mbit/s, automatic 2-12)
+- encode/EncoderConfig.kt - settings and display size → size (chosen, or display shape with long side 1920 at most in multiples of 16), fps, bitrate (1-50 Mbit/s, automatic 2-12)
 - encode/ScreenEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder, repeats still frames; all codec calls on its own thread; requestKeyframe; reports EncoderInfo on output format change
 - encode/AccessUnits.kt - encoder output → access units: SPS and PPS before every IDR, pts from zero
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list
@@ -147,7 +148,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
 - ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers; re-checks whether InputService runs on every resume; opens Accessibility settings
 - ui/MainViewModel.kt - stream settings (loaded and saved), SessionState and the found PCs (discovery runs only after permission and while the screen is visible); start and stop; Encryption switch state (on at app start, not persisted)
-- ui/MainScreen.kt - PC list, Encryption switch, resolution, bitrate and fps controls with the resulting values, Stop, pairing code, status, accessibility service on/off and a button to Accessibility settings while off; unencrypted confirm screen, warning and video stats while streaming
+- ui/MainScreen.kt - PC list, Encryption switch, width, height, bitrate and fps controls with the resulting values, Stop, pairing code, status, accessibility service on/off and a button to Accessibility settings while off; unencrypted confirm screen, warning and video stats while streaming
 - ui/Permissions.kt - runtime request for ACCESS_LOCAL_NETWORK (API 37+ only), asked at launch and on tapping a PC
 - ui/theme/Theme.kt - Material3 theme with dynamic color
 
@@ -160,6 +161,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - stats/VideoStatsTest.kt - rates, totals, zero interval
 - net/StreamSenderTest.kt - counters, drop-until-IDR, write failure, silence after Bye, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
 - encode/EncoderConfigTest.kt - scaling, alignment, chosen and automatic size and bitrate, fps
+- input/FrameMappingTest.kt - same shape, bars at the sides, bars above and below
 - input/GesturePlannerTest.kt - one step at a time, double tap, scroll accumulation, release, cancel
 - encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output
 
@@ -171,7 +173,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Service start - happens at Accept; if the app is in the background then, Android may refuse it and the session ends with an error
 - Foreground service - startForeground (mediaProjection) must run before getMediaProjection
 - Projection end - screen lock or status-bar chip stop triggers onStop; end the session
-- Rotation - fixed encoder size; the system letterboxes into the Surface (Android 12L+); no resize in v1; input mapping is wrong after rotation too
+- Rotation - fixed encoder size; the system letterboxes into the Surface (Android 12L+); no resize in v1; FrameMapping reads the screen size per message, so taps follow the rotation (not checked on devices)
 - Accessibility service - cannot be enabled from code; user turns it on in Settings > Accessibility; sideloaded APKs first need App info > Allow restricted settings (Android 13+)
 - dispatchGesture - one gesture at a time, a new one cancels it (swipes too); keep only the latest Move and send the next step from onCompleted; on onCancelled drop the stroke and wait for the next Down
 - Stuck touch - on session end or projection stop, finish the open stroke so no finger stays down

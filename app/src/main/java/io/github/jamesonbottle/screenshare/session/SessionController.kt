@@ -138,7 +138,9 @@ class SessionController(
         )
         if (!sender.awaitDecision()) return SessionState.Error("The PC declined the connection")
         show(session, SessionState.Streaming(encrypted))
-        return send(session, sender, source, inputAllowed = encrypted && hello.input)
+        val inputAllowed = encrypted && hello.input
+        if (inputAllowed && current === session) input?.setFrame(hello.width, hello.height)
+        return send(session, sender, source, inputAllowed)
     }
 
     // Captures and sends until the PC leaves, the capture ends or stop() is called.
