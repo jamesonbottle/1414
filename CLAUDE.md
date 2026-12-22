@@ -8,6 +8,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10, M12, M15 and M16 done; M13 (keyboard) planned only
 - Untested - M9, M10 and M16 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
 - Next - check M9, M10 and M16 on devices
+- H.265 sizes (user check 2026-12-23) - 540x1200 plays clean; 864x1920 (automatic) showed only the left part; cause not known (phone encoder or PC decoder)
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
