@@ -35,8 +35,6 @@ import io.github.jamesonbottle.screenshare.stats.VideoStats
 fun MainScreen(
     state: SessionState,
     stats: VideoStats?,
-    video: VideoForm,
-    onVideo: (VideoForm) -> Unit,
     pcs: List<FoundPc>,
     onStart: (String, Int, Boolean) -> Unit,
     onStop: () -> Unit,
@@ -60,13 +58,10 @@ fun MainScreen(
     ) {
         when (state) {
             is SessionState.Idle, is SessionState.Error -> {
-                VideoSection(video, onVideo)
-                val videoReady = video.choice() != null
                 Text(stringResource(if (pcs.isEmpty()) R.string.searching else R.string.pcs_found))
                 pcs.forEach { pc ->
                     OutlinedButton(
                         onClick = { onStart(pc.host, pc.port, pc.encrypted) },
-                        enabled = videoReady,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(if (pc.encrypted) pc.name else stringResource(R.string.pc_unencrypted, pc.name)) }
                 }
@@ -95,7 +90,7 @@ fun MainScreen(
                 }
                 Button(
                     onClick = { portNumber?.let { onStart(host, it, manualEncrypted) } },
-                    enabled = videoReady && host.isNotEmpty() && portNumber != null,
+                    enabled = host.isNotEmpty() && portNumber != null,
                 ) { Text(stringResource(R.string.start)) }
                 if (state is SessionState.Error) {
                     Text(state.message, color = MaterialTheme.colorScheme.error)
