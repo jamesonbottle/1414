@@ -5,9 +5,9 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M3 works on devices; M4 rewritten; M6 CI green; M7 code written, CI green
+- State - M3 works on devices; M4 rewritten; M5 to M8 code written
 - Untested - capture and encoder have never run on a device; no Android SDK in the authoring sandbox, CI is the only Android build
-- Next - check M4 to M7 on devices
+- Next - check M4 to M8 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
@@ -15,7 +15,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [ ] M5 Polish - rewritten 2026-12-22 (StreamSender, VideoQueue: keyframe request on drop, Bye, link errors); notification Stop and error states kept; tick after a device check
 - [ ] M6 Input - TouchInjector rewritten 2026-12-22 (GesturePlanner); InputMessage, InputSink, InputService, routing, Allow-control switch kept; tick after a device check
 - [ ] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; code review 2026-12-22 found no defect; tick after a device check
-- [ ] M8 Video stats - not started; plan: stats on the phone screen while streaming: encoder in use (MediaCodec.codecInfo name, hardware or software), resolution, target and actual bitrate, fps captured and sent, frames dropped by StreamSender when the channel is full, keyframe requests received, send queue depth; stays on `main` (not debug); platform check first - MediaCodec.getMetrics, getOutputFormat, MediaCodecInfo flags, before writing a counter; PC side is 1313 M8
+- [ ] M8 Video stats - written 2026-12-22 (VideoStats, SenderCounters, EncoderInfo, stats lines while streaming); tick after a device check; PC side is 1313 M8
 - [ ] M9 Codec selection - not started; plan: list the phone's hardware encoders for H.264 and HEVC, choose one (example name `c2.qti.hevc.encoder`), fall back to software only if none; send the chosen codec in Hello; PC side decoder choice is 1313 M9; PROTOCOL.md change, edit both repos together; first step is the platform check below, log the result under Decisions
   - Platform check first (phone) - MediaCodecList(REGULAR_CODECS).codecInfos filtered by isEncoder and supported types; MediaCodecInfo.isHardwareAccelerated, isSoftwareOnly, isVendor, isAlias; MediaCodecInfo.getCapabilitiesForType for size, bitrate and profile limits (Surface input and CBR support per codec); MediaCodec.createByCodecName to force one; MediaCodecList.findEncoderForFormat to let the system choose; check which of these already cover the need before writing any selector
 
@@ -76,6 +76,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Plaintext link - plain java.net.Socket in PlainConnector - TLS NULL cipher suite (TLS 1.3 has none)
 - Downgrade guard - plaintext only on explicit TXT `0`, and only after the ConfirmUnencrypted screen - silent fallback; a spoofed mDNS record could otherwise pull the stream
 - Plaintext limits - no pairing code, Hello `input` always false - none
+- Video stats - MediaCodec.codecInfo (name, isHardwareAccelerated) and the output format, plus own counters in StreamSender - MediaCodec.getMetrics (no frame, drop or bitrate counts)
+- Captured fps - not shown; a Surface-input encoder only reports what it encoded - GL stage between VirtualDisplay and encoder just to count
 - Unknown frame type - protocol error (java.net.ProtocolException), close socket (v1 has no optional frames) - skip and continue
 - Protocol errors - java.net.ProtocolException from FrameCodec; EOFException for a cut-off frame - own exception classes
 - Hello limits - fixed in PROTOCOL.md (name 1-64, size 1-8192, fps 1-120, nonce 32 hex); the constructor enforces them - unchecked values
@@ -109,7 +111,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 
 - App.kt - Application; creates the SessionController singleton with a TouchInjector; builds a CaptureSource per consent (EncoderConfig, Hello with `input` = switch and service running, service start)
 - session/SessionState.kt - sealed state: Idle, Connecting, ConfirmCode(code), Streaming(encrypted), Error(message). ConfirmUnencrypted(host, port), WaitingForAllow (plaintext)
-- session/SessionController.kt - runs one session: TlsConnector, Hello, pairing code, wait Accept or Reject, start capture, send video until Bye, close, capture end or stop; closes sockets on the IO dispatcher; exposes StateFlow<SessionState>; forwards control frames to InputSink on the main thread, only while the switch is on and Hello `input` was true; releases the touch on stop, end and switch off. plaintext sessions use PlainConnector, have no pairing code and never take input
+- session/SessionController.kt - runs one session: TlsConnector, Hello, pairing code, wait Accept or Reject, start capture, send video until Bye, close, capture end or stop; closes sockets on the IO dispatcher; exposes StateFlow<SessionState> and StateFlow<VideoStats?> (once a second while streaming); forwards control frames to InputSink on the main thread, only while the switch is on and Hello `input` was true; releases the touch on stop, end and switch off. plaintext sessions use PlainConnector, have no pairing code and never take input
 - input/InputSink.kt - handle(InputMessage) and release(); what SessionController feeds
 - input/InputService.kt - AccessibilityService; holds `instance` while connected; thin wrapper over dispatchGesture, performGlobalAction and the screen size; no event handling
 - input/GesturePlanner.kt - control events → next gesture step, one at a time; queued taps; scrolls add up while a gesture runs
@@ -120,14 +122,17 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - capture/ScreenCaptureService.kt - foreground service (type mediaProjection), started after Accept: startForeground first, then one ScreenMirror; notification Stop ends the session
 - capture/ScreenMirror.kt - MediaProjection → VirtualDisplay → ScreenEncoder, built whole or not at all; projection onStop ends the session
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
+- encode/EncoderInfo.kt - name, hardware flag, size and target bitrate of the running encoder
 - encode/EncoderConfig.kt - size (long side 1920 at most, multiples of 16), 30 fps, bitrate 2-12 Mbit/s
-- encode/ScreenEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder, repeats still frames; all codec calls on its own thread; requestKeyframe
+- encode/ScreenEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder, repeats still frames; all codec calls on its own thread; requestKeyframe; reports EncoderInfo on output format change
 - encode/AccessUnits.kt - encoder output → access units: SPS and PPS before every IDR, pts from zero
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list with `encrypted` from TXT `tls` (only an explicit `0` means plaintext; absent or junk = encrypted)
 - net/TlsConnector.kt - SSLSocket TLS 1.3 over a caller-owned Socket; TrustManager skips chain check on purpose; returns the leaf cert SHA-256; the pairing code is the authentication
 - net/PlainConnector.kt - plain Socket to the PC with a connect timeout; no cert, so no pairing code; used only behind ConfirmUnencrypted
 - net/VideoQueue.kt - bounded video payloads: starts at an IDR, drops until the next one when full, reports the first drop (keyframe request)
-- net/StreamSender.kt - writes Hello, Video (from VideoQueue), Bye frames, nothing after Bye; a failure either way closes the link and is thrown; reads Accept, Reject, RequestKeyframe, Bye; decodes 07-09 with InputMessage.decode and passes them to onInput (a malformed one is a protocol error)
+- net/SenderCounters.kt - cumulative offered, sent, bytes, dropped, keyframe requests, queued
+- net/StreamSender.kt - writes Hello, Video (from VideoQueue), Bye frames, nothing after Bye; a failure either way closes the link and is thrown; reads Accept, Reject, RequestKeyframe, Bye; decodes 07-09 with InputMessage.decode and passes them to onInput (a malformed one is a protocol error); counters()
+- stats/VideoStats.kt - two SenderCounters and EncoderInfo → what the screen shows
 - protocol/FrameType.kt - frame type constants from PROTOCOL.md
 - protocol/Frame.kt - one decoded frame: type and payload
 - protocol/FrameCodec.kt - reads and writes frames on streams (DataInputStream, DataOutputStream); enforces 8 MiB cap; read returns null on a clean close, EOFException inside a frame, ProtocolException on unknown type or oversize; blocking
@@ -136,7 +141,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
 - ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers; re-checks whether InputService runs on every resume; opens Accessibility settings
 - ui/MainViewModel.kt - exposes SessionState and the found PCs (discovery runs only after permission and while the screen is visible); start and stop; Allow-control switch state (off at app start, not persisted). Encrypted switch for manual host:port (on at app start)
-- ui/MainScreen.kt - PC list (unencrypted ones labelled), host and port fields, Start and Stop, pairing code, status, Allow-control switch (disabled until the service is on) and a button to Accessibility settings. unencrypted confirm screen, warning while streaming, Encrypted switch
+- ui/MainScreen.kt - PC list (unencrypted ones labelled), host and port fields, Start and Stop, pairing code, status, Allow-control switch (disabled until the service is on) and a button to Accessibility settings. unencrypted confirm screen, warning and video stats while streaming, Encrypted switch
 - ui/Permissions.kt - runtime request for ACCESS_LOCAL_NETWORK (API 37+ only), asked at launch and on Start
 - ui/theme/Theme.kt - Material3 theme with dynamic color
 
@@ -147,7 +152,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/HelloMessageTest.kt - mirrors the Windows HelloMessageTests: spec shape, round trip, lowercase nonce, input default, limits, every invalid field (string-typed numbers, wrapped Long, full-width nonce digits), non-object JSON, constructor limits
 - protocol/InputMessageTest.kt - decode each type, extreme coordinates, signed dy, wrong length, unknown action (TouchInjector is untested: it needs a device)
 - net/PcDiscoveryTest.kt - TXT `tls`: `1`, `0`, absent, junk, empty → only explicit `0` is plaintext
-- net/StreamSenderTest.kt - drop-until-IDR, write failure, silence after Bye, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
+- stats/VideoStatsTest.kt - rates, totals, zero interval
+- net/StreamSenderTest.kt - counters, drop-until-IDR, write failure, silence after Bye, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
 - encode/EncoderConfigTest.kt - scaling, alignment, bitrate limits
 - input/GesturePlannerTest.kt - one step at a time, double tap, scroll accumulation, release, cancel
 - encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output

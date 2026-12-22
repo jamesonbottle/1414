@@ -1,5 +1,6 @@
 package io.github.jamesonbottle.screenshare.capture
 
+import io.github.jamesonbottle.screenshare.encode.EncoderInfo
 import io.github.jamesonbottle.screenshare.protocol.HelloMessage
 
 // What one session needs from screen capture.
@@ -13,6 +14,9 @@ interface CaptureSource {
 interface CaptureSink {
     // Encoder thread.
     fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray)
+
+    // Any thread. The encoder in use; called again if its output format changes.
+    fun onEncoder(info: EncoderInfo)
 
     // The capture ended by itself (null) or failed (message).
     fun onEnded(error: String?)

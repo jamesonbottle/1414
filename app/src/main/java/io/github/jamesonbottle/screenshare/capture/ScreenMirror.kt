@@ -37,6 +37,7 @@ class ScreenMirror(
             val created = ScreenEncoder(
                 config,
                 onAccessUnit = sink::onAccessUnit,
+                onInfo = sink::onEncoder,
                 onError = { message -> main.post { sink.onEnded(message) } },
             )
             encoder = created

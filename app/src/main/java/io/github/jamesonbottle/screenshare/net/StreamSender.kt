@@ -17,6 +17,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ProtocolException
+import java.util.concurrent.atomic.AtomicLong
+
+private const val PTS_SIZE = 8L
 
 // One connection, phone side. The owner closes the socket; that also ends any blocked read or write.
 class StreamSender(
@@ -30,8 +33,21 @@ class StreamSender(
     private val writeLock = Any()
     private val video = VideoQueue(capacity)
     private var byeSent = false // guarded by writeLock
+    private val offered = AtomicLong()
+    private val sent = AtomicLong()
+    private val sentBytes = AtomicLong()
+    private val dropped = AtomicLong()
+    private val keyframeRequests = AtomicLong()
 
-    suspend fun sendHello(hello: HelloMessage) = withContext(io) { write(FrameType.HELLO, hello.toJson()) }
+    // Any thread.
+    fun counters() = SenderCounters(
+        offered.get(), sent.get(), sentBytes.get(), dropped.get(), keyframeRequests.get(), video.size,
+    )
+
+    suspend fun sendHello(hello: HelloMessage): Unit = withContext(io) {
+        write(FrameType.HELLO, hello.toJson())
+        Unit
+    }
 
     // true = Accept; false = Reject or Bye.
     suspend fun awaitDecision(): Boolean = withContext(io) {
@@ -50,7 +66,13 @@ class StreamSender(
         var writeError: IOException? = null
         val writer = launch(io) {
             try {
-                for (payload in video.payloads) write(FrameType.VIDEO, payload)
+                for (payload in video.payloads) {
+                    video.taken()
+                    if (write(FrameType.VIDEO, payload)) {
+                        sent.incrementAndGet()
+                        sentBytes.addAndGet(payload.size - PTS_SIZE)
+                    }
+                }
             } catch (e: IOException) {
                 writeError = e
                 disconnect()
@@ -69,17 +91,28 @@ class StreamSender(
     }
 
     // Never blocks. Any thread.
-    fun offerVideo(ptsUs: Long, accessUnit: ByteArray): VideoOffer = video.offer(ptsUs, accessUnit)
+    fun offerVideo(ptsUs: Long, accessUnit: ByteArray): VideoOffer {
+        offered.incrementAndGet()
+        val result = video.offer(ptsUs, accessUnit)
+        if (result != VideoOffer.QUEUED) dropped.incrementAndGet()
+        return result
+    }
 
     // Nothing is written after Bye.
-    suspend fun sayBye() = withContext(io) { write(FrameType.BYE) }
+    suspend fun sayBye(): Unit = withContext(io) {
+        write(FrameType.BYE)
+        Unit
+    }
 
     // true = ended by Bye, false = the PC closed.
     private fun readLoop(onKeyframeRequest: () -> Unit, onInput: (InputMessage) -> Unit): Boolean {
         while (true) {
             val frame = FrameCodec.read(input) ?: return false
             when (frame.type) {
-                FrameType.REQUEST_KEYFRAME -> onKeyframeRequest()
+                FrameType.REQUEST_KEYFRAME -> {
+                    keyframeRequests.incrementAndGet()
+                    onKeyframeRequest()
+                }
                 FrameType.BYE -> return true
                 FrameType.POINTER, FrameType.SCROLL, FrameType.NAV ->
                     onInput(InputMessage.decode(frame.type, frame.payload))
@@ -88,11 +121,13 @@ class StreamSender(
         }
     }
 
-    private fun write(type: Int, payload: ByteArray = ByteArray(0)) {
+    // false = not written, because Bye already went out.
+    private fun write(type: Int, payload: ByteArray = ByteArray(0)): Boolean {
         synchronized(writeLock) {
-            if (byeSent) return
+            if (byeSent) return false
             FrameCodec.write(output, type, payload)
             byeSent = type == FrameType.BYE
+            return true
         }
     }
 

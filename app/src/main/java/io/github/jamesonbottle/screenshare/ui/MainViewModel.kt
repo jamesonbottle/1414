@@ -27,6 +27,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val discoveryAllowed = MutableStateFlow(false)
 
     val state = controller.state
+    val stats = controller.stats
 
     // "Allow PC control": off at every app start, never persisted.
     val control = MutableStateFlow(false)

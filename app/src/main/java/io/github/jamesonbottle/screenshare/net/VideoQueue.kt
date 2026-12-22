@@ -3,6 +3,7 @@ package io.github.jamesonbottle.screenshare.net
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class VideoOffer {
     QUEUED,
@@ -21,16 +22,28 @@ class VideoQueue(capacity: Int) {
 
     val payloads: ReceiveChannel<ByteArray> get() = channel
 
+    private val waiting = AtomicInteger()
+
+    // Frames queued and not yet taken by the writer.
+    val size: Int get() = waiting.get()
+
+    // The writer calls this for every payload it takes.
+    fun taken() {
+        waiting.decrementAndGet()
+    }
+
     // Never blocks.
     @Synchronized
     fun offer(ptsUs: Long, accessUnit: ByteArray): VideoOffer {
         if (!waitingForIdr || isIdr(accessUnit)) {
             val payload = ByteBuffer.allocate(8 + accessUnit.size).putLong(ptsUs).put(accessUnit).array()
+            waiting.incrementAndGet() // before the writer can take it
             if (channel.trySend(payload).isSuccess) {
                 waitingForIdr = false
                 reported = false
                 return VideoOffer.QUEUED
             }
+            waiting.decrementAndGet()
             waitingForIdr = true
         }
         if (reported) return VideoOffer.DROPPED

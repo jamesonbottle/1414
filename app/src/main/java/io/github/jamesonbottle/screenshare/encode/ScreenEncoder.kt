@@ -11,9 +11,10 @@ import android.view.Surface
 // H.264 from an input Surface. After the constructor, every codec call happens on the encoder's own
 // thread, so callbacks, keyframe requests and release cannot race. onAccessUnit and onError run there.
 class ScreenEncoder(
-    config: EncoderConfig,
+    private val config: EncoderConfig,
     onAccessUnit: (ptsUs: Long, accessUnit: ByteArray) -> Unit,
     private val onError: (String) -> Unit,
+    private val onInfo: (EncoderInfo) -> Unit,
 ) {
     private val thread = HandlerThread("ScreenEncoder").apply { start() }
     private val handler = Handler(thread.looper)
@@ -90,7 +91,23 @@ class ScreenEncoder(
     private inner class Output : MediaCodec.Callback() {
         override fun onInputBufferAvailable(codec: MediaCodec, index: Int) = Unit // input is the Surface
 
-        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) = Unit
+        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+            if (released) return
+            try {
+                val info = codec.codecInfo
+                onInfo(
+                    EncoderInfo(
+                        name = info.name,
+                        hardware = info.isHardwareAccelerated,
+                        width = format.getInteger(MediaFormat.KEY_WIDTH, config.width),
+                        height = format.getInteger(MediaFormat.KEY_HEIGHT, config.height),
+                        targetBitrate = config.bitrate,
+                    ),
+                )
+            } catch (e: IllegalStateException) {
+                onError("Video encoder failed: ${e.message}")
+            }
+        }
 
         override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
             if (released) return

@@ -65,6 +65,20 @@ class StreamSenderTest {
     }
 
     @Test
+    fun countsOffersDropsSendsAndKeyframeRequests() = runBlocking {
+        val sender = sender(frames(FrameType.REQUEST_KEYFRAME, FrameType.BYE), capacity = 1)
+        sender.offerVideo(0, idr)
+        sender.offerVideo(1, delta) // full
+        assertEquals(SenderCounters(offered = 2, dropped = 1, queued = 1), sender.counters())
+
+        sender.run(onKeyframeRequest = {}) // drains the queue
+        assertEquals(
+            SenderCounters(offered = 2, sent = 1, sentBytes = idr.size.toLong(), dropped = 1, keyframeRequests = 1),
+            sender.counters(),
+        )
+    }
+
+    @Test
     fun aFailedWriteClosesTheConnectionAndIsThrown() {
         var closed = false
         val input = object : InputStream() {

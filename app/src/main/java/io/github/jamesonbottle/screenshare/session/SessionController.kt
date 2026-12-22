@@ -3,6 +3,7 @@ package io.github.jamesonbottle.screenshare.session
 import io.github.jamesonbottle.screenshare.capture.Capture
 import io.github.jamesonbottle.screenshare.capture.CaptureSink
 import io.github.jamesonbottle.screenshare.capture.CaptureSource
+import io.github.jamesonbottle.screenshare.encode.EncoderInfo
 import io.github.jamesonbottle.screenshare.input.InputSink
 import io.github.jamesonbottle.screenshare.net.PlainConnector
 import io.github.jamesonbottle.screenshare.net.StreamSender
@@ -10,12 +11,14 @@ import io.github.jamesonbottle.screenshare.net.TlsConnector
 import io.github.jamesonbottle.screenshare.net.VideoOffer
 import io.github.jamesonbottle.screenshare.protocol.InputMessage
 import io.github.jamesonbottle.screenshare.protocol.PairingCode
+import io.github.jamesonbottle.screenshare.stats.VideoStats
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +46,10 @@ class SessionController(
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
     val state: StateFlow<SessionState> = _state.asStateFlow()
     private var current: Session? = null
+
+    // null unless a session is streaming; refreshed once a second.
+    private val _stats = MutableStateFlow<VideoStats?>(null)
+    val stats: StateFlow<VideoStats?> = _stats.asStateFlow()
 
     // The phone user's "Allow PC control" switch. Frames are used only while it is on and Hello `input` was true.
     @Volatile private var controlOn = false
@@ -78,6 +85,7 @@ class SessionController(
         session.stopped = true
         session.capture?.stop()
         input?.release()
+        _stats.value = null
         _state.value = SessionState.Idle
         scope.launch(io) { close(session, sayBye = true) }
     }
@@ -152,9 +160,14 @@ class SessionController(
     ): SessionState {
         if (session.stopped) return SessionState.Idle
         val ended = CompletableDeferred<String?>()
+        val encoder = MutableStateFlow<EncoderInfo?>(null) // set on the encoder thread
         val capture = source.start(object : CaptureSink {
             override fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray) {
                 if (sender.offerVideo(ptsUs, accessUnit) == VideoOffer.BROKE_CHAIN) session.capture?.requestKeyframe()
+            }
+
+            override fun onEncoder(info: EncoderInfo) {
+                encoder.value = info
             }
 
             override fun onEnded(error: String?) {
@@ -176,12 +189,30 @@ class SessionController(
                         ended.complete(e.message ?: e.javaClass.simpleName)
                     }
                 }
+                val ticker = launch { publishStats(session, sender, encoder) }
                 val error = ended.await()
+                ticker.cancel()
                 close(session, sayBye = error == null) // releases the blocked read
                 if (error == null) SessionState.Idle else SessionState.Error(error)
             }
         } finally {
             capture.stop()
+            if (current === session) _stats.value = null
+        }
+    }
+
+    // Until cancelled. A stopped or replaced session publishes nothing.
+    private suspend fun publishStats(session: Session, sender: StreamSender, encoder: StateFlow<EncoderInfo?>) {
+        var before = sender.counters()
+        var beforeNanos = System.nanoTime()
+        while (true) {
+            delay(STATS_INTERVAL_MS)
+            val now = sender.counters()
+            val nowNanos = System.nanoTime()
+            if (current !== session) return
+            _stats.value = VideoStats.between(before, now, nowNanos - beforeNanos, encoder.value)
+            before = now
+            beforeNanos = nowNanos
         }
     }
 
@@ -199,5 +230,6 @@ class SessionController(
 
     private companion object {
         const val BYE_TIMEOUT_MS = 1_000L
+        const val STATS_INTERVAL_MS = 1_000L
     }
 }

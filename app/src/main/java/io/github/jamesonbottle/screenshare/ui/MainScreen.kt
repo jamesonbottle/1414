@@ -29,10 +29,12 @@ import androidx.compose.ui.unit.dp
 import io.github.jamesonbottle.screenshare.R
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.session.SessionState
+import io.github.jamesonbottle.screenshare.stats.VideoStats
 
 @Composable
 fun MainScreen(
     state: SessionState,
+    stats: VideoStats?,
     pcs: List<FoundPc>,
     onStart: (String, Int, Boolean) -> Unit,
     onStop: () -> Unit,
@@ -113,6 +115,7 @@ fun MainScreen(
                 if (!state.encrypted) {
                     Text(stringResource(R.string.unencrypted_title), color = MaterialTheme.colorScheme.error)
                 }
+                stats?.let { StatsSection(it) }
             }
         }
         ControlSection(control, inputServiceOn, onControl, onOpenAccessibilitySettings)
@@ -121,6 +124,35 @@ fun MainScreen(
         ) {
             Button(onClick = onStop) { Text(stringResource(R.string.stop)) }
         }
+    }
+}
+
+@Composable
+private fun StatsSection(stats: VideoStats) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        val style = MaterialTheme.typography.bodySmall
+        val encoder = stats.encoder
+        if (encoder == null) {
+            Text(stringResource(R.string.stats_no_encoder), style = style)
+        } else {
+            val kind = stringResource(if (encoder.hardware) R.string.stats_hardware else R.string.stats_software)
+            Text(stringResource(R.string.stats_encoder, encoder.name, kind), style = style)
+            Text(
+                stringResource(
+                    R.string.stats_picture,
+                    encoder.width,
+                    encoder.height,
+                    encoder.targetBitrate / 1e6,
+                    stats.actualBitrate / 1e6,
+                ),
+                style = style,
+            )
+        }
+        Text(stringResource(R.string.stats_frames, stats.encodedFps, stats.sentFps), style = style)
+        Text(
+            stringResource(R.string.stats_problems, stats.dropped, stats.keyframeRequests, stats.queued),
+            style = style,
+        )
     }
 }
 
