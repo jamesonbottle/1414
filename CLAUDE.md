@@ -5,7 +5,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10, M12, M15 and M16 done; M13 (keyboard) planned only
+- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10, M12 and M15 done; M16 works only at some sizes; M13 (keyboard) planned only
 - Untested - M9, M10 and M16 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
 - Next - check M9, M10 and M16 on devices
 - H.265 sizes (user check 2026-12-23) - 540x1200 plays clean; 864x1920 (automatic) showed only the left part; cause not known (phone encoder or PC decoder)
@@ -25,7 +25,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 - M14 Constant frame rate and bitrate switches - dropped (user choice 2026-12-22, current behavior is fine): no native MediaCodec setting holds either on a still screen; frame repeats are limited, CBR does not pad
 - [x] M15 Opus audio - codec dropdown (AAC default), saved; MediaCodec Opus encoder, 20 ms packets, Hello `audio.codec`; checked on devices (user check 2026-12-22); PC side is 1313 M15
-- [x] M16 H.265 (HEVC) video - codec dropdown (H.264 default), saved; shown only with a hardware HEVC encoder; Hello `videoCodec`; VPS, SPS and PPS before every keyframe; HEVC NAL types in AccessUnits and VideoQueue; not checked on devices; PC side is 1313 M16
+- [x] M16 H.265 (HEVC) video - codec dropdown (H.264 default), saved; shown only with a hardware HEVC encoder; Hello `videoCodec`; VPS, SPS and PPS before every keyframe; HEVC NAL types in AccessUnits and VideoQueue; on a device (2026-12-23): works at 540x1200, cut off at 864x1920; PC side is 1313 M16
 
 ## Rules
 
