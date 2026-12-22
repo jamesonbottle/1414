@@ -13,7 +13,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
 - [x] M4 Capture - rewritten 2026-12-22 (ProjectionConsent, ScreenCaptureService, CaptureTicket, ScreenMirror, ScreenEncoder, AccessUnits); CI green (run 50915700536); never run on a device
 - [ ] M5 Polish - rewritten 2026-12-22 (StreamSender, VideoQueue: keyframe request on drop, Bye, link errors); notification Stop and error states kept; tick after a device check
-- [ ] M6 Input - InputMessage, InputSink, TouchInjector, InputService, route 07-09 in StreamSender and SessionController, Allow-control switch written; tick after a device check
+- [ ] M6 Input - TouchInjector rewritten 2026-12-22 (GesturePlanner); InputMessage, InputSink, InputService, routing, Allow-control switch kept; tick after a device check
 - [ ] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; tick after a device check
 - [ ] M8 Video stats - not started; plan: stats on the phone screen while streaming: encoder in use (MediaCodec.codecInfo name, hardware or software), resolution, target and actual bitrate, fps captured and sent, frames dropped by StreamSender when the channel is full, keyframe requests received, send queue depth; stays on `main` (not debug); platform check first - MediaCodec.getMetrics, getOutputFormat, MediaCodecInfo flags, before writing a counter; PC side is 1313 M8
 - [ ] M9 Codec selection - not started; plan: list the phone's hardware encoders for H.264 and HEVC, choose one (example name `c2.qti.hevc.encoder`), fall back to software only if none; send the chosen codec in Hello; PC side decoder choice is 1313 M9; PROTOCOL.md change, edit both repos together; first step is the platform check below, log the result under Decisions
@@ -112,7 +112,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - session/SessionController.kt - runs one session: TlsConnector, Hello, pairing code, wait Accept or Reject, start capture, send video until Bye, close, capture end or stop; closes sockets on the IO dispatcher; exposes StateFlow<SessionState>; forwards control frames to InputSink on the main thread, only while the switch is on and Hello `input` was true; releases the touch on stop, end and switch off. plaintext sessions use PlainConnector, have no pairing code and never take input
 - input/InputSink.kt - handle(InputMessage) and release(); what SessionController feeds
 - input/InputService.kt - AccessibilityService; holds `instance` while connected; thin wrapper over dispatchGesture, performGlobalAction and the screen size; no event handling
-- input/TouchInjector.kt - InputSink; Pointer Down, Move, Up → chained 20 ms continued strokes (latest Move only); Scroll → one 200 ms swipe, ignored while a finger is down; Nav → global action; scales normalized coords with WindowMetrics; no-op when the service is off
+- input/GesturePlanner.kt - control events → next gesture step, one at a time; queued taps; scrolls add up while a gesture runs
+- input/TouchInjector.kt - InputSink; performs planner steps (20 ms continued strokes, 200 ms swipe); Nav → global action; scales with WindowMetrics; no-op when the service is off
 - capture/Capture.kt - CaptureSource, CaptureSink, Capture: the seam between SessionController and screen capture
 - capture/ProjectionConsent.kt - asks POST_NOTIFICATIONS, then MediaProjection consent for the whole default display, before connecting; fresh every session
 - capture/CaptureTicket.kt - one requested capture: consent data for the service, Capture handle for the session
@@ -148,6 +149,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - net/PcDiscoveryTest.kt - TXT `tls`: `1`, `0`, absent, junk, empty → only explicit `0` is plaintext
 - net/StreamSenderTest.kt - drop-until-IDR, write failure, silence after Bye, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
 - encode/EncoderConfigTest.kt - scaling, alignment, bitrate limits
+- input/GesturePlannerTest.kt - one step at a time, double tap, scroll accumulation, release, cancel
 - encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output
 
 ## Gotchas
@@ -160,7 +162,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Projection end - screen lock or status-bar chip stop triggers onStop; end the session
 - Rotation - fixed encoder size; the system letterboxes into the Surface (Android 12L+); no resize in v1; input mapping is wrong after rotation too
 - Accessibility service - cannot be enabled from code; user turns it on in Settings > Accessibility; sideloaded APKs first need App info > Allow restricted settings (Android 13+)
-- dispatchGesture - one gesture at a time; keep only the latest Move and send the next segment from onCompleted; on onCancelled drop the stroke and wait for the next Down
+- dispatchGesture - one gesture at a time, a new one cancels it (swipes too); keep only the latest Move and send the next step from onCompleted; on onCancelled drop the stroke and wait for the next Down
 - Stuck touch - on session end, projection stop or control off, finish the open stroke so no finger stays down
 - TXT attributes - ServiceInfo.attributes values are nullable byte arrays; parse as UTF-8 and trim; the record can change, so re-read it from the ServiceInfoCallback
 - Plaintext - anyone on the LAN can watch the stream or answer as the PC; never auto-connect; ConfirmUnencrypted every time
