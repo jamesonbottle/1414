@@ -32,4 +32,12 @@
     <string name="stats_picture">%1$dx%2$d · target %3$.1f Mbit/s · actual %4$.1f Mbit/s</string>
     <string name="stats_frames">encoded %1$d fps · sent %2$d fps</string>
     <string name="stats_problems">dropped %1$d · key requests %2$d · queued %3$d</string>
+    <string name="fps_title">Frame rate</string>
+    <string name="fps_choice">%1$d fps</string>
+    <string name="resolution_title">Resolution (long side)</string>
+    <string name="resolution_native">Native</string>
+    <string name="bitrate_label">Bitrate, Mbit/s (empty = automatic)</string>
+    <string name="bitrate_invalid">Use %1$.1f to %2$.0f. Automatic is used now.</string>
+    <string name="capture_summary">%1$d × %2$d · %3$d fps · %4$.1f Mbit/s</string>
+    <string name="capture_unlisted">This phone\'s encoder does not list this combination. It may fail to start.</string>
 </resources>

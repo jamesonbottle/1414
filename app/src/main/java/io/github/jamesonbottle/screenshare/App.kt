@@ -8,6 +8,7 @@ import io.github.jamesonbottle.screenshare.capture.Capture
 import io.github.jamesonbottle.screenshare.capture.CaptureSink
 import io.github.jamesonbottle.screenshare.capture.CaptureSource
 import io.github.jamesonbottle.screenshare.capture.ScreenCaptureService
+import io.github.jamesonbottle.screenshare.encode.CaptureSettings
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
 import io.github.jamesonbottle.screenshare.input.InputService
 import io.github.jamesonbottle.screenshare.input.TouchInjector
@@ -20,9 +21,9 @@ class App : Application() {
 
     // One session's capture, from a fresh projection consent.
     // control: the "Allow PC control" switch; Hello `input` also needs the accessibility service running.
-    fun screenSource(resultCode: Int, data: Intent, control: Boolean): CaptureSource {
+    fun screenSource(resultCode: Int, data: Intent, control: Boolean, settings: CaptureSettings): CaptureSource {
         val bounds = getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
-        val config = EncoderConfig.forDisplay(bounds.width(), bounds.height())
+        val config = EncoderConfig.forDisplay(bounds.width(), bounds.height(), settings)
         return object : CaptureSource {
             override fun hello(): HelloMessage {
                 val name = Build.MODEL.filterNot { it.isISOControl() }

@@ -15,6 +15,18 @@ class EncoderConfigTest {
     }
 
     @Test
+    fun followsTheChosenResolutionFpsAndBitrate() {
+        fun config(settings: CaptureSettings) = EncoderConfig.forDisplay(1440, 3120, settings)
+
+        val native = config(CaptureSettings(fps = 60, resolution = Resolution.NATIVE))
+        assertEquals(EncoderConfig(1440, 3120, 60, 20_000_000), native)
+        val small = config(CaptureSettings(resolution = Resolution.P960, bitrateText = "7,5"))
+        assertEquals(EncoderConfig(432, 960, 30, 7_500_000), small)
+        // Never scaled up.
+        assertEquals(720, EncoderConfig.forDisplay(720, 1280, CaptureSettings(resolution = Resolution.P1920)).width)
+    }
+
+    @Test
     fun bitrateStaysInRange() {
         assertEquals(2_000_000, EncoderConfig.forDisplay(320, 480).bitrate)
         assertEquals(7_464_960, EncoderConfig.forDisplay(1080, 2400).bitrate)

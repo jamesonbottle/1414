@@ -6,8 +6,8 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 ## Status (update every session)
 
 - State - M1 to M8 done; all features work on devices (user check 2026-12-22)
-- Untested - nothing known; no Android SDK in the authoring sandbox, CI is the only Android build
-- Next - M9 FPS and bitrate controls
+- Untested - M9 on a device; no Android SDK in the authoring sandbox, CI is the only Android build
+- Next - check M9 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
@@ -16,9 +16,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [x] M6 Input - TouchInjector rewritten 2026-12-22 (GesturePlanner); InputMessage, InputSink, InputService, routing, Allow-control switch kept; checked on devices
 - [x] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; code review 2026-12-22 found no defect; checked on devices
 - [x] M8 Video stats - written 2026-12-22 (VideoStats, SenderCounters, EncoderInfo, stats lines while streaming); checked on devices; PC side is 1313 M8
-- [ ] M9 FPS and bitrate controls - not started; plan: the user picks fps and bitrate instead of the fixed 30 fps and size-derived 2-12 Mbit/s (EncoderConfig); the stats lines confirm the result; PC side is 1313 M9
-  - Decide first - which side owns the controls (phone, PC or both), the choices offered, whether they change mid-stream or only before a session, whether they persist
-  - Platform check first (phone) - MediaCodec.PARAMETER_KEY_VIDEO_BITRATE for a live bitrate change; whether max-fps-to-encoder can change without a new encoder; MediaCodecInfo.VideoCapabilities for supported fps and bitrate ranges
+- [ ] M9 FPS, resolution and bitrate controls - written 2026-12-22 (CaptureSettings, CaptureControls, EncoderSupport); 30 or 60 fps, long side Native, 1920, 1280 or 960, custom Mbit/s or automatic; before a session only; tick after a device check
 
 ## Rules
 
@@ -79,6 +77,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Plaintext limits - no pairing code, Hello `input` always false - none
 - Video stats - MediaCodec.codecInfo (name, isHardwareAccelerated) and the output format, plus own counters in StreamSender - MediaCodec.getMetrics (no frame, drop or bitrate counts)
 - Captured fps - not shown; a Surface-input encoder only reports what it encoded - GL stage between VirtualDisplay and encoder just to count
+- Capture controls - on the phone, applied at the next session through Hello, not persisted - PC-side or mid-stream controls (protocol change)
+- Encoder limits - MediaCodecInfo.VideoCapabilities.areSizeAndRateSupported and bitrateRange as a warning only - hiding choices (declared limits can differ from what works)
 - Unknown frame type - protocol error (java.net.ProtocolException), close socket (v1 has no optional frames) - skip and continue
 - Protocol errors - java.net.ProtocolException from FrameCodec; EOFException for a cut-off frame - own exception classes
 - Hello limits - fixed in PROTOCOL.md (name 1-64, size 1-8192, fps 1-120, nonce 32 hex); the constructor enforces them - unchecked values
@@ -124,7 +124,9 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - capture/ScreenMirror.kt - MediaProjection → VirtualDisplay → ScreenEncoder, built whole or not at all; projection onStop ends the session
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
 - encode/EncoderInfo.kt - name, hardware flag, size and target bitrate of the running encoder
-- encode/EncoderConfig.kt - size (long side 1920 at most, multiples of 16), 30 fps, bitrate 2-12 Mbit/s
+- encode/CaptureSettings.kt - chosen fps, resolution and bitrate text
+- encode/EncoderSupport.kt - whether the H.264 encoder lists a configuration
+- encode/EncoderConfig.kt - display size + CaptureSettings → size (multiples of 16), fps, bitrate (chosen, or automatic 2-12 Mbit/s, 20 at 60 fps)
 - encode/ScreenEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder, repeats still frames; all codec calls on its own thread; requestKeyframe; reports EncoderInfo on output format change
 - encode/AccessUnits.kt - encoder output → access units: SPS and PPS before every IDR, pts from zero
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list with `encrypted` from TXT `tls` (only an explicit `0` means plaintext; absent or junk = encrypted)
@@ -142,6 +144,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
 - ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers; re-checks whether InputService runs on every resume; opens Accessibility settings
 - ui/MainViewModel.kt - exposes SessionState and the found PCs (discovery runs only after permission and while the screen is visible); start and stop; Allow-control switch state (off at app start, not persisted). Encrypted switch for manual host:port (on at app start)
+- ui/CaptureControls.kt - fps and resolution chips, bitrate field, resulting size, encoder warning
 - ui/MainScreen.kt - PC list (unencrypted ones labelled), host and port fields, Start and Stop, pairing code, status, Allow-control switch (disabled until the service is on) and a button to Accessibility settings. unencrypted confirm screen, warning and video stats while streaming, Encrypted switch
 - ui/Permissions.kt - runtime request for ACCESS_LOCAL_NETWORK (API 37+ only), asked at launch and on Start
 - ui/theme/Theme.kt - Material3 theme with dynamic color
@@ -155,7 +158,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - net/PcDiscoveryTest.kt - TXT `tls`: `1`, `0`, absent, junk, empty → only explicit `0` is plaintext
 - stats/VideoStatsTest.kt - rates, totals, zero interval
 - net/StreamSenderTest.kt - counters, drop-until-IDR, write failure, silence after Bye, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
-- encode/EncoderConfigTest.kt - scaling, alignment, bitrate limits
+- encode/EncoderConfigTest.kt - scaling, alignment, bitrate limits, chosen settings
+- encode/CaptureSettingsTest.kt - bitrate text
 - input/GesturePlannerTest.kt - one step at a time, double tap, scroll accumulation, release, cancel
 - encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output
 
