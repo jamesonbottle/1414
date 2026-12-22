@@ -1,10 +1,9 @@
 package io.github.jamesonbottle.screenshare.encode
 
 // Turns raw encoder output into what the PC needs: SPS and PPS in-band before every keyframe,
-// timestamps starting at zero. Not thread-safe; the encoder thread owns it.
-class AccessUnits(private val deliver: (ptsUs: Long, accessUnit: ByteArray) -> Unit) {
+// timestamps counted from originUs, the zero the audio stream shares. Not thread-safe; the encoder thread owns it.
+class AccessUnits(private val originUs: Long, private val deliver: (ptsUs: Long, accessUnit: ByteArray) -> Unit) {
     private var parameterSets = ByteArray(0)
-    private var originUs: Long? = null
 
     fun add(data: ByteArray, ptsUs: Long, codecConfig: Boolean, keyframe: Boolean) {
         if (codecConfig) {
@@ -14,8 +13,7 @@ class AccessUnits(private val deliver: (ptsUs: Long, accessUnit: ByteArray) -> U
         if (data.isEmpty()) return
         // Some encoders ignore KEY_PREPEND_HEADER_TO_SYNC_FRAMES.
         val unit = if (keyframe && !hasSps(data)) parameterSets + data else data
-        val origin = originUs ?: ptsUs.also { originUs = it }
-        deliver(maxOf(0, ptsUs - origin), unit)
+        deliver(maxOf(0, ptsUs - originUs), unit)
     }
 
     // Annex B: a 00 00 01 start code followed by NAL type 7.

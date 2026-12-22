@@ -5,9 +5,9 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9 and M10 done; M12 (audio) and M13 (keyboard) planned only
-- Untested - M9 and M10 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
-- Next - check M9 and M10 on devices
+- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10 and M12 done; M13 (keyboard) planned only
+- Untested - M9, M10 and M12 (audio) on devices; no Android SDK in the authoring sandbox, CI is the only Android build
+- Next - check M9, M10 and M12 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
@@ -19,10 +19,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [x] M9 Custom bitrate and resolution, 30 or 60 fps - phone only, fixed for a session, saved (StreamSettings, SettingsStore, EncoderConfig); not checked on devices; PC side is 1313 M9
 - [x] M10 Phone owns encryption, control only on the PC, manual address removed - Encryption switch applies to the tapped PC; Allow-control switch replaced by accessibility service status; not checked on devices; PC side is 1313 M10
 - M11 - PC only (1313: window takes the video's shape)
-- [ ] M12 Audio (plan only) - AAC-LC with a custom bitrate field, 64-320 kbps, saved with the stream settings; audio in sync with video
-  - Capture - AudioPlaybackCapture on the session's MediaProjection; needs RECORD_AUDIO; apps that forbid capture stay silent
-  - Encode - MediaCodec AAC encoder; ptsUs on the same clock and zero as video (AccessUnits currently zeroes video on its own)
-  - Send - audio frame types from the reserved 10-1F (PROTOCOL.md in both repos); audio must not wait behind queued video; PC side is 1313 M12
+- [x] M12 Audio - AudioPlaybackCapture → AAC-LC ADTS, 64-320 kbps field (empty = 128), saved; audio and video ptsUs share one zero; audio written before queued video; no audio if RECORD_AUDIO is refused; not checked on devices; PC side is 1313 M12
 - [ ] M13 Keyboard input from the PC (plan only) - text and editing keys into the focused field
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 - M14 Constant frame rate and bitrate switches - dropped (user choice 2026-12-22, current behavior is fine): no native MediaCodec setting holds either on a still screen; frame repeats are limited, CBR does not pad
@@ -54,6 +51,8 @@ Why minSdk 34 - MediaProjection single-use token and foreground-service type rul
 
 MediaProjection → VirtualDisplay → MediaCodec input Surface (H.264) → StreamSender → SSLSocket (TLS 1.3) → PC
 
+Audio: the same MediaProjection → AudioRecord → AudioEncoder (AAC) → StreamSender
+
 Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionController → TouchInjector → InputService (dispatchGesture, performGlobalAction)
 
 ## Commands
@@ -67,6 +66,9 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Capture area - MediaProjectionConfig.createConfigForDefaultDisplay (whole screen only) - user choice of a single app (size and input coordinates would not match)
 - Capture - MediaProjection + VirtualDisplay in a foreground service of type mediaProjection - ImageReader (raw frames, needs own encoding); MediaRecorder (writes files, not a stream)
 - Encode - MediaCodec H.264 with input Surface (hardware) - software encoders, third-party libs
+- Audio capture - AudioPlaybackCapture (media, game, unknown usages) - REMOTE_SUBMIX (system only); microphone (not the phone's sound)
+- Audio encode - MediaCodec AAC-LC, ADTS headers added by Adts - MediaMuxer (writes files); raw AAC with a config frame
+- Audio off switch - none; refusing the microphone permission shares without audio - a separate switch (not asked for)
 - Connection - SSLSocket, TLS 1.3 - Miracast (user requires regular connection; Android has no public sender API beyond opening Settings.ACTION_CAST_SETTINGS)
 - Discovery - NsdManager discoverServices + ServiceInfoCallback - third-party mDNS; manual IP entry (removed)
 - Stale PCs - list only PCs whose port accepts TCP, rechecked every 3 s - trusting DNS-SD records (the system cache keeps dead ones)
@@ -116,7 +118,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 ### app (single module)
 
 - app/build.gradle.kts - SDK levels, Compose, dependencies
-- app/src/main/AndroidManifest.xml - permissions (INTERNET, ACCESS_LOCAL_NETWORK, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, POST_NOTIFICATIONS); MainActivity launcher; ScreenCaptureService with type mediaProjection; InputService bound by BIND_ACCESSIBILITY_SERVICE; both services declared
+- app/src/main/AndroidManifest.xml - permissions (INTERNET, ACCESS_LOCAL_NETWORK, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, POST_NOTIFICATIONS, RECORD_AUDIO); MainActivity launcher; ScreenCaptureService with type mediaProjection; InputService bound by BIND_ACCESSIBILITY_SERVICE; both services declared
 - app/src/main/res/values/strings.xml - app name, connect screen texts, notification texts, input service label, description and status texts, unencrypted warning texts
 - app/src/main/res/xml/input_service_config.xml - accessibility config: canPerformGestures on, window content off
 
@@ -131,17 +133,21 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - input/GesturePlanner.kt - control events → next gesture step, one at a time; queued taps; scrolls add up while a gesture runs
 - input/TouchInjector.kt - InputSink; performs planner steps (20 ms continued strokes, 200 ms swipe); Nav → global action; scales with WindowMetrics; no-op when the service is off
 - capture/Capture.kt - CaptureSource, CaptureSink, Capture: the seam between SessionController and screen capture
-- capture/ProjectionConsent.kt - asks POST_NOTIFICATIONS, then MediaProjection consent for the whole default display, before connecting; fresh every session
+- capture/ProjectionConsent.kt - asks POST_NOTIFICATIONS and RECORD_AUDIO, then MediaProjection consent for the whole default display, before connecting; fresh every session
 - capture/CaptureTicket.kt - one requested capture: consent data for the service, Capture handle for the session
 - capture/ScreenCaptureService.kt - foreground service (type mediaProjection), started after Accept: startForeground first, then one ScreenMirror; notification Stop ends the session
-- capture/ScreenMirror.kt - MediaProjection → VirtualDisplay → ScreenEncoder, built whole or not at all; projection onStop ends the session
+- capture/ScreenMirror.kt - MediaProjection → VirtualDisplay → ScreenEncoder, plus AudioEncoder when there is audio; sets the shared timestamp zero; built whole or not at all; projection onStop ends the session
+- capture/PlaybackRecord.kt - AudioRecord over AudioPlaybackCapture, 48 kHz stereo 16-bit
+- encode/AudioConfig.kt - typed audio bitrate → bit/s (64-320 kbps, empty 128), sample rate, channels
+- encode/AudioEncoder.kt - own thread: AudioRecord → MediaCodec AAC-LC → ADTS frames with ptsUs on the video's clock and zero
+- encode/Adts.kt - 7-byte ADTS header
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
 - encode/EncoderInfo.kt - name, hardware flag, size and target bitrate of the running encoder
 - encode/StreamSettings.kt - width, height, bitrate and fps (30 or 60) as the user typed them; empty = automatic
 - encode/SettingsStore.kt - StreamSettings in SharedPreferences
 - encode/EncoderConfig.kt - settings and display size → size (always the display's shape: fitted into the typed limits, or long side 1920 at most in multiples of 16), fps, bitrate (1-50 Mbit/s, automatic 2-12)
 - encode/ScreenEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder, repeats still frames; all codec calls on its own thread; requestKeyframe; reports EncoderInfo on output format change
-- encode/AccessUnits.kt - encoder output → access units: SPS and PPS before every IDR, pts from zero
+- encode/AccessUnits.kt - encoder output → access units: SPS and PPS before every IDR, pts counted from the given origin
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list
 - net/ReachablePcs.kt - keeps only the found PCs that accept a TCP connection
 - net/TlsConnector.kt - SSLSocket TLS 1.3 over a caller-owned Socket; TrustManager skips chain check on purpose; returns the leaf cert SHA-256; the pairing code is the authentication
@@ -175,11 +181,15 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - input/FrameMappingTest.kt - same shape, bars at the sides, bars above and below
 - input/GesturePlannerTest.kt - one step at a time, double tap, scroll accumulation, release, cancel
 - encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output
+- encode/AdtsTest.kt - header bytes
+- encode/AudioConfigTest.kt - automatic and clamped bitrate
 
 ## Gotchas
 
 - Frame rate - KEY_FRAME_RATE is only a hint for Surface input; without max-fps-to-encoder the encoder takes every display frame, the PC queue overflows and video drops to a few blocky fps; the PC stats panel (1313) shows `in` fps
 
+- Audio - the phone keeps playing its own sound too; apps that forbid capture are silent on the PC
+- Audio timestamps - rely on the virtual display stamping video with CLOCK_MONOTONIC, the clock AudioRecord uses here; not checked on devices
 - Projection token - single-use on Android 14+: new consent per session; one createVirtualDisplay per projection; Callback must be registered first
 - Service start - happens at Accept; if the app is in the background then, Android may refuse it and the session ends with an error
 - Foreground service - startForeground (mediaProjection) must run before getMediaProjection

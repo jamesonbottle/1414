@@ -99,6 +99,21 @@ class StreamSenderTest {
     }
 
     @Test
+    fun queuedAudioGoesOutBeforeQueuedVideo() = runBlocking {
+        val out = ByteArrayOutputStream()
+        val sender = StreamSender(ByteArrayInputStream(frames(FrameType.BYE)), out, Dispatchers.Unconfined)
+        sender.offerVideo(1, idr)
+        sender.offerAudio(2, byteArrayOf(9))
+        sender.run(onKeyframeRequest = {})
+
+        val written = DataInputStream(ByteArrayInputStream(out.toByteArray()))
+        val first = FrameCodec.read(written)!!
+        assertEquals(FrameType.AUDIO, first.type)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 0, 0, 0, 0, 2, 9), first.payload)
+        assertEquals(FrameType.VIDEO, FrameCodec.read(written)!!.type)
+    }
+
+    @Test
     fun nothingIsWrittenAfterBye() = runBlocking {
         val out = ByteArrayOutputStream()
         val sender = StreamSender(ByteArrayInputStream(frames(FrameType.BYE)), out, Dispatchers.Unconfined)

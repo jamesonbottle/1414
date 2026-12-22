@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
 
 // Foreground service (type mediaProjection) that hosts one ScreenMirror at a time. Main thread.
@@ -51,7 +52,7 @@ class ScreenCaptureService : Service() {
 
     private fun open(ticket: CaptureTicket) {
         discard()
-        ticket.mirror = ScreenMirror(this, ticket.config, ticket.resultCode, ticket.data, ticket.sink)
+        ticket.mirror = ScreenMirror(this, ticket.config, ticket.audio, ticket.resultCode, ticket.data, ticket.sink)
         ticket.close = { finish(ticket) }
         active = ticket
     }
@@ -75,8 +76,15 @@ class ScreenCaptureService : Service() {
         private var pending: CaptureTicket? = null
 
         // Main thread, while the app is in the foreground. resultCode and data are one fresh consent.
-        fun start(context: Context, config: EncoderConfig, resultCode: Int, data: Intent, sink: CaptureSink): Capture {
-            val ticket = CaptureTicket(config, resultCode, data, sink)
+        fun start(
+            context: Context,
+            config: EncoderConfig,
+            audio: AudioConfig?,
+            resultCode: Int,
+            data: Intent,
+            sink: CaptureSink,
+        ): Capture {
+            val ticket = CaptureTicket(config, audio, resultCode, data, sink)
             pending = ticket
             context.startForegroundService(Intent(context, ScreenCaptureService::class.java))
             return ticket

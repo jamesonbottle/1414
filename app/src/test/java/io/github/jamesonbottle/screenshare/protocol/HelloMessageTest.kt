@@ -1,6 +1,8 @@
 package io.github.jamesonbottle.screenshare.protocol
 
+import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import org.json.JSONObject
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -169,5 +171,14 @@ class HelloMessageTest {
 
         assertEquals(16, first.nonce.size)
         assertFalse(first.nonce.contentEquals(second.nonce))
+    }
+
+    @Test
+    fun audioIsOptionalAndRoundTrips() {
+        val sent = HelloMessage.create("Pixel", 1080, 1920, 30, input = false, audio = AudioConfig(192_000))
+
+        assertEquals(AudioConfig(192_000), HelloMessage.parse(sent.toJson()).audio)
+        val silent = HelloMessage.create("Pixel", 1080, 1920, 30, input = false)
+        assertNull(HelloMessage.parse(silent.toJson()).audio)
     }
 }

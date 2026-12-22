@@ -1,5 +1,6 @@
 package io.github.jamesonbottle.screenshare.protocol
 
+import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import org.json.JSONException
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -12,6 +13,7 @@ class HelloMessage(
     val fps: Int,
     val input: Boolean,
     val nonce: ByteArray,
+    val audio: AudioConfig? = null, // null = the session has no audio
 ) {
     init {
         require(name.isNotBlank() && name.length <= MAX_NAME_LENGTH && name.none { it.isISOControl() }) {
@@ -20,6 +22,9 @@ class HelloMessage(
         require(width in 1..MAX_DIMENSION && height in 1..MAX_DIMENSION) { "size out of range" }
         require(fps in 1..MAX_FPS) { "fps out of range" }
         require(nonce.size == NONCE_SIZE) { "nonce must be 16 bytes" }
+        require(audio == null || audio.bitrate in AudioConfig.MIN_KBPS * 1000..AudioConfig.MAX_KBPS * 1000) {
+            "audio bitrate out of range"
+        }
     }
 
     fun toJson(): ByteArray = JSONObject()
@@ -30,6 +35,14 @@ class HelloMessage(
         .put("fps", fps)
         .put("input", input)
         .put("nonce", nonce.joinToString("") { "%02x".format(it) })
+        .apply {
+            audio?.let {
+                put(
+                    "audio",
+                    JSONObject().put("sampleRate", it.sampleRate).put("channels", it.channels).put("bitrate", it.bitrate),
+                )
+            }
+        }
         .toString()
         .toByteArray(Charsets.UTF_8)
 
@@ -40,9 +53,16 @@ class HelloMessage(
         const val MAX_DIMENSION = 8192
         const val MAX_FPS = 120
 
-        fun create(name: String, width: Int, height: Int, fps: Int, input: Boolean): HelloMessage {
+        fun create(
+            name: String,
+            width: Int,
+            height: Int,
+            fps: Int,
+            input: Boolean,
+            audio: AudioConfig? = null,
+        ): HelloMessage {
             val nonce = ByteArray(NONCE_SIZE).also { SecureRandom().nextBytes(it) }
-            return HelloMessage(name, width, height, fps, input, nonce)
+            return HelloMessage(name, width, height, fps, input, nonce, audio)
         }
 
         fun parse(utf8Json: ByteArray): HelloMessage {
@@ -61,10 +81,19 @@ class HelloMessage(
                     fps = root.int("fps"),
                     input = input,
                     nonce = parseNonce(root.string("nonce")),
+                    audio = if (root.has("audio")) parseAudio(root.opt("audio")) else null,
                 )
             } catch (e: JSONException) {
                 throw IllegalArgumentException("Hello is not valid JSON", e)
             }
+        }
+
+        // The phone only ever sends 48 kHz stereo, so nothing else is a Hello it could have written.
+        private fun parseAudio(value: Any?): AudioConfig {
+            val audio = value as? JSONObject ?: throw IllegalArgumentException("audio must be an object")
+            require(audio.int("sampleRate") == AudioConfig.SAMPLE_RATE) { "unsupported sample rate" }
+            require(audio.int("channels") == AudioConfig.CHANNELS) { "unsupported channel count" }
+            return AudioConfig(audio.int("bitrate"))
         }
 
         // Types are checked here because the platform JSONObject coerces (getInt("1920") = 1920,

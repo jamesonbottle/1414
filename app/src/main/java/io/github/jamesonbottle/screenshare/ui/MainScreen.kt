@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.jamesonbottle.screenshare.R
+import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
 import io.github.jamesonbottle.screenshare.encode.StreamSettings
 import io.github.jamesonbottle.screenshare.net.FoundPc
@@ -132,6 +133,15 @@ private fun SettingsSection(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth(),
     )
+    OutlinedTextField(
+        value = settings.audioKbps,
+        onValueChange = { text -> onSettings(settings.copy(audioKbps = text.filter { it in '0'..'9' }.take(3))) },
+        label = { Text(stringResource(R.string.audio_bitrate_label)) },
+        placeholder = { Text(stringResource(R.string.automatic)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth(),
+    )
     SingleChoiceSegmentedButtonRow {
         StreamSettings.FPS_CHOICES.forEachIndexed { index, fps ->
             SegmentedButton(
@@ -143,6 +153,10 @@ private fun SettingsSection(
     }
     Text(
         stringResource(R.string.will_send, config.width, config.height, config.fps, config.bitrate / 1e6),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(
+        stringResource(R.string.will_send_audio, AudioConfig.from(settings).bitrate / 1000),
         style = MaterialTheme.typography.bodySmall,
     )
 }

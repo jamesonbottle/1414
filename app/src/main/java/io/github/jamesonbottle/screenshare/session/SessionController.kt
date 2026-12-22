@@ -158,6 +158,8 @@ class SessionController(
                 if (sender.offerVideo(ptsUs, accessUnit) == VideoOffer.BROKE_CHAIN) session.capture?.requestKeyframe()
             }
 
+            override fun onAudioFrame(ptsUs: Long, frame: ByteArray) = sender.offerAudio(ptsUs, frame)
+
             override fun onEncoder(info: EncoderInfo) {
                 encoder.value = info
             }

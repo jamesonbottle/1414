@@ -14,7 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
-// Returns ask(host, port, encrypted): requests notifications (for the Stop button; refusal is fine), then the
+// Returns ask(host, port, encrypted): requests notifications (for the Stop button)
+// and audio recording (for sound; refusing either is fine), then the
 // system capture consent for the whole screen. A single shared app would not match the Hello size or the
 // input coordinates. A fresh consent is needed every session.
 @Composable
@@ -33,7 +34,7 @@ fun rememberProjectionConsent(
             onGranted(host, port, encrypted, result.resultCode, data)
         }
     }
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val manager = context.getSystemService(MediaProjectionManager::class.java)
         projection.launch(manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()))
     }
@@ -41,6 +42,6 @@ fun rememberProjectionConsent(
         host = toHost
         port = toPort
         encrypted = toEncrypted
-        notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO))
     }
 }

@@ -24,6 +24,7 @@ class FrameCodecTest {
         FrameType.POINTER,
         FrameType.SCROLL,
         FrameType.NAV,
+        FrameType.AUDIO,
     )
 
     private fun encode(type: Int, payload: ByteArray = ByteArray(0)): ByteArray {
@@ -132,13 +133,13 @@ class FrameCodecTest {
 
     @Test
     fun unknownOrReservedTypeThrows() {
-        for (type in intArrayOf(0x00, 0x0A, 0x10, 0xFF)) {
+        for (type in intArrayOf(0x00, 0x0A, 0x11, 0xFF)) {
             assertThrows(ProtocolException::class.java) { FrameCodec.read(reader(type, 0, 0, 0, 0)) }
         }
     }
 
     @Test
     fun writeUnknownTypeThrows() {
-        assertThrows(IllegalArgumentException::class.java) { encode(0x10) }
+        assertThrows(IllegalArgumentException::class.java) { encode(0x11) }
     }
 }

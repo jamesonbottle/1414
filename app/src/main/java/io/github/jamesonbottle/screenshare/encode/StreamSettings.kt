@@ -6,6 +6,7 @@ data class StreamSettings(
     val height: String = "",
     val bitrateMbps: String = "",
     val fps: Int = FPS_CHOICES.first(),
+    val audioKbps: String = "",
 ) {
     companion object {
         val FPS_CHOICES = listOf(30, 60)

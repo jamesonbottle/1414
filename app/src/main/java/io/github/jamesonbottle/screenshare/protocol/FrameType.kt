@@ -11,6 +11,8 @@ object FrameType {
     const val SCROLL = 0x08
     const val NAV = 0x09
 
-    // 0x0A..0x1F are reserved (audio, later); a v1 peer treats them as a protocol error.
-    fun isKnown(type: Int): Boolean = type in HELLO..NAV
+    const val AUDIO = 0x10
+
+    // 0x0A..0x0F and 0x11..0x1F are reserved; a peer treats them as a protocol error.
+    fun isKnown(type: Int): Boolean = type in HELLO..NAV || type == AUDIO
 }

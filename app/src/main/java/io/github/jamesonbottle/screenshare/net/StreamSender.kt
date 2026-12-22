@@ -7,8 +7,11 @@ import io.github.jamesonbottle.screenshare.protocol.InputMessage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -17,9 +20,11 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ProtocolException
+import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 
 private const val PTS_SIZE = 8L
+private const val AUDIO_CAPACITY = 16 // about a third of a second; older audio is not worth sending
 
 // One connection, phone side. The owner closes the socket; that also ends any blocked read or write.
 class StreamSender(
@@ -32,6 +37,7 @@ class StreamSender(
     private val output = DataOutputStream(output)
     private val writeLock = Any()
     private val video = VideoQueue(capacity)
+    private val audio = Channel<ByteArray>(AUDIO_CAPACITY, BufferOverflow.DROP_OLDEST)
     private var byeSent = false // guarded by writeLock
     private val offered = AtomicLong()
     private val sent = AtomicLong()
@@ -58,18 +64,24 @@ class StreamSender(
         }
     }
 
-    // Writes queued video and reads the PC until it sends Bye or closes. Call after Accept.
+    // Writes queued audio and video and reads the PC until it sends Bye or closes. Call after Accept.
     // Control frames are decoded here (IO thread) and handed to onInput; a malformed one ends the session.
     // A failure in either direction closes the connection, which releases the other, and is thrown.
     suspend fun run(onKeyframeRequest: () -> Unit, onInput: (InputMessage) -> Unit = {}): Unit = coroutineScope {
         var writeError: IOException? = null
         val writer = launch(io) {
             try {
-                for (payload in video.payloads) {
-                    video.taken()
-                    if (write(FrameType.VIDEO, payload)) {
-                        sent.incrementAndGet()
-                        sentBytes.addAndGet(payload.size - PTS_SIZE)
+                while (true) {
+                    // select takes the first ready clause, so audio never waits behind queued video.
+                    select<Unit> {
+                        audio.onReceive { write(FrameType.AUDIO, it) }
+                        video.payloads.onReceive { payload ->
+                            video.taken()
+                            if (write(FrameType.VIDEO, payload)) {
+                                sent.incrementAndGet()
+                                sentBytes.addAndGet(payload.size - PTS_SIZE)
+                            }
+                        }
                     }
                 }
             } catch (e: IOException) {
@@ -95,6 +107,11 @@ class StreamSender(
         val result = video.offer(ptsUs, accessUnit)
         if (result != VideoOffer.QUEUED) dropped.incrementAndGet()
         return result
+    }
+
+    // Never blocks. Any thread. When the link lags, the oldest audio goes.
+    fun offerAudio(ptsUs: Long, frame: ByteArray) {
+        audio.trySend(ByteBuffer.allocate(PTS_SIZE.toInt() + frame.size).putLong(ptsUs).put(frame).array())
     }
 
     // Nothing is written after Bye.

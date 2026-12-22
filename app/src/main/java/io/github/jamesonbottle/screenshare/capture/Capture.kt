@@ -15,6 +15,9 @@ interface CaptureSink {
     // Encoder thread.
     fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray)
 
+    // Audio encoder thread. One AAC frame with its ADTS header.
+    fun onAudioFrame(ptsUs: Long, frame: ByteArray)
+
     // Any thread. The encoder in use; called again if its output format changes.
     fun onEncoder(info: EncoderInfo)
 

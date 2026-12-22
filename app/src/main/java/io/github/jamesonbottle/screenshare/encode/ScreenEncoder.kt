@@ -12,13 +12,14 @@ import android.view.Surface
 // thread, so callbacks, keyframe requests and release cannot race. onAccessUnit and onError run there.
 class ScreenEncoder(
     private val config: EncoderConfig,
+    originUs: Long,
     onAccessUnit: (ptsUs: Long, accessUnit: ByteArray) -> Unit,
     private val onError: (String) -> Unit,
     private val onInfo: (EncoderInfo) -> Unit,
 ) {
     private val thread = HandlerThread("ScreenEncoder").apply { start() }
     private val handler = Handler(thread.looper)
-    private val units = AccessUnits(onAccessUnit)
+    private val units = AccessUnits(originUs, onAccessUnit)
     private val codec = MediaCodec.createEncoderByType(MIME)
     private var released = false // encoder thread only
     private var targetBitrate = config.bitrate // set in init, before any callback

@@ -6,7 +6,7 @@ import org.junit.Test
 
 class AccessUnitsTest {
     private val sent = mutableListOf<Pair<Long, ByteArray>>()
-    private val units = AccessUnits { pts, data -> sent += pts to data }
+    private val units = AccessUnits(originUs = 1_000) { pts, data -> sent += pts to data }
 
     private val sps = byteArrayOf(0, 0, 0, 1, 0x67, 1)
     private val idr = byteArrayOf(0, 0, 0, 1, 0x65, 2)
@@ -30,7 +30,7 @@ class AccessUnitsTest {
     }
 
     @Test
-    fun timestampsStartAtZeroAndNeverGoNegative() {
+    fun timestampsCountFromTheOriginAndNeverGoNegative() {
         units.add(delta, 1_000, codecConfig = false, keyframe = false)
         units.add(delta, 34_000, codecConfig = false, keyframe = false)
         units.add(delta, 500, codecConfig = false, keyframe = false)
