@@ -8,7 +8,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10, M12 and M15 done; M16 reworked, not checked on devices; M13 (keyboard) planned only
 - Untested - M9, M10 and M16 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
 - Next - check M9, M10 and M16 on devices
-- H.265 sizes - earlier builds showed only the left part above about 704x1566; likely cause: the encoder splits a large picture over several output buffers and the phone sent each as a frame (not confirmed on the device)
+- H.265 sizes (user check 2026-12-23) - 864x1920 still shows only the left part (to about x=480) after the picture-assembly rework, the rest black, with new frames flickering while the phone is used; earlier builds: clean up to about 704x1566; cause not known; next: analyse an encoder recording from the phone (1414 `debug` branch)
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
