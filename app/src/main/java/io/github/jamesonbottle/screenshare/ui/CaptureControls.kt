@@ -4,6 +4,7 @@ import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
@@ -23,6 +24,7 @@ import io.github.jamesonbottle.screenshare.encode.CaptureSettings
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
 import io.github.jamesonbottle.screenshare.encode.Resolution
 import io.github.jamesonbottle.screenshare.encode.encoderLists
+import kotlin.math.abs
 
 // Frame rate, resolution and bitrate for the next session, with what they come to on this display.
 @Composable
@@ -54,9 +56,34 @@ fun CaptureControls(settings: CaptureSettings, onSettings: (CaptureSettings) -> 
                     selected = settings.resolution == resolution,
                     onClick = { onSettings(settings.copy(resolution = resolution)) },
                     label = {
-                        Text(resolution.longSide?.toString() ?: stringResource(R.string.resolution_native))
+                        Text(
+                            resolution.longSide?.toString() ?: stringResource(
+                                if (resolution == Resolution.CUSTOM) R.string.resolution_custom
+                                else R.string.resolution_native,
+                            ),
+                        )
                     },
                 )
+            }
+        }
+        if (settings.resolution == Resolution.CUSTOM) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SideField(R.string.width_label, settings.widthText, Modifier.weight(1f)) {
+                    onSettings(settings.copy(widthText = it))
+                }
+                SideField(R.string.height_label, settings.heightText, Modifier.weight(1f)) {
+                    onSettings(settings.copy(heightText = it))
+                }
+            }
+            val screenShape = bounds.width().toFloat() / bounds.height()
+            if (settings.customSize == null) {
+                Text(
+                    stringResource(R.string.size_invalid, CaptureSettings.MIN_SIDE, CaptureSettings.MAX_SIDE),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else if (abs(config.width.toFloat() / config.height - screenShape) > 0.02f) {
+                Text(stringResource(R.string.size_bars), style = MaterialTheme.typography.bodySmall)
             }
         }
         OutlinedTextField(
@@ -91,4 +118,16 @@ fun CaptureControls(settings: CaptureSettings, onSettings: (CaptureSettings) -> 
             )
         }
     }
+}
+
+@Composable
+private fun SideField(label: Int, value: String, modifier: Modifier, onValue: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValue,
+        label = { Text(stringResource(label)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier,
+    )
 }

@@ -181,7 +181,9 @@ class SessionController(
                     try {
                         sender.run(
                             onKeyframeRequest = capture::requestKeyframe,
-                            onInput = { message -> deliver(session, inputAllowed, message) },
+                            onInput = { message ->
+                                source.toScreen(message)?.let { deliver(session, inputAllowed, it) }
+                            },
                         )
                         ended.complete(null)
                     } catch (e: Exception) {

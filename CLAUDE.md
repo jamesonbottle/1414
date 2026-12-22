@@ -16,7 +16,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [x] M6 Input - TouchInjector rewritten 2026-12-22 (GesturePlanner); InputMessage, InputSink, InputService, routing, Allow-control switch kept; checked on devices
 - [x] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; code review 2026-12-22 found no defect; checked on devices
 - [x] M8 Video stats - written 2026-12-22 (VideoStats, SenderCounters, EncoderInfo, stats lines while streaming); checked on devices; PC side is 1313 M8
-- [ ] M9 FPS, resolution and bitrate controls - written 2026-12-22 (CaptureSettings, CaptureControls, EncoderSupport); 30 or 60 fps, long side Native, 1920, 1280 or 960, custom Mbit/s or automatic; before a session only; tick after a device check
+- [ ] M9 FPS, resolution and bitrate controls - written 2026-12-22 (CaptureSettings, CaptureControls, EncoderSupport); 30 or 60 fps, long side Native, 1920, 1280 or 960, or custom width and height, custom Mbit/s or automatic; before a session only; tick after a device check
 
 ## Rules
 
@@ -78,6 +78,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Video stats - MediaCodec.codecInfo (name, isHardwareAccelerated) and the output format, plus own counters in StreamSender - MediaCodec.getMetrics (no frame, drop or bitrate counts)
 - Captured fps - not shown; a Surface-input encoder only reports what it encoded - GL stage between VirtualDisplay and encoder just to count
 - Capture controls - on the phone, applied at the next session through Hello, not persisted - PC-side or mid-stream controls (protocol change)
+- Custom size - typed width and height made even (not 16-aligned, so 1080 stays); the mirrored screen is fitted inside, bars are part of the video - cropping or stretching the screen
+- Control mapping - FrameMapping turns frame coordinates into screen coordinates on the phone, using the screen's current size - mapping on the PC (does not know the screen size)
 - Encoder limits - MediaCodecInfo.VideoCapabilities.areSizeAndRateSupported and bitrateRange as a warning only - hiding choices (declared limits can differ from what works)
 - Unknown frame type - protocol error (java.net.ProtocolException), close socket (v1 has no optional frames) - skip and continue
 - Protocol errors - java.net.ProtocolException from FrameCodec; EOFException for a cut-off frame - own exception classes
@@ -115,6 +117,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - session/SessionController.kt - runs one session: TlsConnector, Hello, pairing code, wait Accept or Reject, start capture, send video until Bye, close, capture end or stop; closes sockets on the IO dispatcher; exposes StateFlow<SessionState> and StateFlow<VideoStats?> (once a second while streaming); forwards control frames to InputSink on the main thread, only while the switch is on and Hello `input` was true; releases the touch on stop, end and switch off. plaintext sessions use PlainConnector, have no pairing code and never take input
 - input/InputSink.kt - handle(InputMessage) and release(); what SessionController feeds
 - input/InputService.kt - AccessibilityService; holds `instance` while connected; thin wrapper over dispatchGesture, performGlobalAction and the screen size; no event handling
+- input/FrameMapping.kt - control coordinates on the video frame → on the screen inside it
 - input/GesturePlanner.kt - control events → next gesture step, one at a time; queued taps; scrolls add up while a gesture runs
 - input/TouchInjector.kt - InputSink; performs planner steps (20 ms continued strokes, 200 ms swipe); Nav → global action; scales with WindowMetrics; no-op when the service is off
 - capture/Capture.kt - CaptureSource, CaptureSink, Capture: the seam between SessionController and screen capture
@@ -124,7 +127,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - capture/ScreenMirror.kt - MediaProjection → VirtualDisplay → ScreenEncoder, built whole or not at all; projection onStop ends the session
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
 - encode/EncoderInfo.kt - name, hardware flag, size and target bitrate of the running encoder
-- encode/CaptureSettings.kt - chosen fps, resolution and bitrate text
+- encode/CaptureSettings.kt - chosen fps, resolution, custom width and height, bitrate text
 - encode/EncoderSupport.kt - whether the H.264 encoder lists a configuration
 - encode/EncoderConfig.kt - display size + CaptureSettings → size (multiples of 16), fps, bitrate (chosen, or automatic 2-12 Mbit/s, 20 at 60 fps)
 - encode/ScreenEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder, repeats still frames; all codec calls on its own thread; requestKeyframe; reports EncoderInfo on output format change
@@ -144,7 +147,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
 - ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers; re-checks whether InputService runs on every resume; opens Accessibility settings
 - ui/MainViewModel.kt - exposes SessionState and the found PCs (discovery runs only after permission and while the screen is visible); start and stop; Allow-control switch state (off at app start, not persisted). Encrypted switch for manual host:port (on at app start)
-- ui/CaptureControls.kt - fps and resolution chips, bitrate field, resulting size, encoder warning
+- ui/CaptureControls.kt - fps and resolution chips, custom width and height, bitrate field, resulting size, encoder warning
 - ui/MainScreen.kt - PC list (unencrypted ones labelled), host and port fields, Start and Stop, pairing code, status, Allow-control switch (disabled until the service is on) and a button to Accessibility settings. unencrypted confirm screen, warning and video stats while streaming, Encrypted switch
 - ui/Permissions.kt - runtime request for ACCESS_LOCAL_NETWORK (API 37+ only), asked at launch and on Start
 - ui/theme/Theme.kt - Material3 theme with dynamic color
@@ -160,6 +163,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - net/StreamSenderTest.kt - counters, drop-until-IDR, write failure, silence after Bye, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
 - encode/EncoderConfigTest.kt - scaling, alignment, bitrate limits, chosen settings
 - encode/CaptureSettingsTest.kt - bitrate text
+- input/FrameMappingTest.kt - bars, clamping, scroll distance
 - input/GesturePlannerTest.kt - one step at a time, double tap, scroll accumulation, release, cancel
 - encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output
 
@@ -171,7 +175,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Service start - happens at Accept; if the app is in the background then, Android may refuse it and the session ends with an error
 - Foreground service - startForeground (mediaProjection) must run before getMediaProjection
 - Projection end - screen lock or status-bar chip stop triggers onStop; end the session
-- Rotation - fixed encoder size; the system letterboxes into the Surface (Android 12L+); no resize in v1; input mapping is wrong after rotation too
+- Rotation - fixed encoder size; the system letterboxes into the Surface (Android 12L+); no resize in v1; FrameMapping uses the current screen size for taps (not checked on a device)
 - Accessibility service - cannot be enabled from code; user turns it on in Settings > Accessibility; sideloaded APKs first need App info > Allow restricted settings (Android 13+)
 - dispatchGesture - one gesture at a time, a new one cancels it (swipes too); keep only the latest Move and send the next step from onCompleted; on onCancelled drop the stroke and wait for the next Down
 - Stuck touch - on session end, projection stop or control off, finish the open stroke so no finger stays down

@@ -34,7 +34,12 @@
     <string name="stats_problems">dropped %1$d · key requests %2$d · queued %3$d</string>
     <string name="fps_title">Frame rate</string>
     <string name="fps_choice">%1$d fps</string>
-    <string name="resolution_title">Resolution (long side)</string>
+    <string name="resolution_title">Resolution (long side, or custom)</string>
+    <string name="resolution_custom">Custom</string>
+    <string name="width_label">Width</string>
+    <string name="height_label">Height</string>
+    <string name="size_invalid">Use %1$d to %2$d for both. 1920 long side is used now.</string>
+    <string name="size_bars">This shape differs from the screen: the picture will have black bars.</string>
     <string name="resolution_native">Native</string>
     <string name="bitrate_label">Bitrate, Mbit/s (empty = automatic)</string>
     <string name="bitrate_invalid">Use %1$.1f to %2$.0f. Automatic is used now.</string>

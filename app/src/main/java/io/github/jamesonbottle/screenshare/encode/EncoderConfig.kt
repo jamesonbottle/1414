@@ -9,13 +9,18 @@ data class EncoderConfig(val width: Int, val height: Int, val fps: Int, val bitr
         private const val MAX_BITRATE_30 = 12_000_000
         private const val MAX_BITRATE_60 = 20_000_000
 
-        // Keeps the display's shape and scales it down to the chosen long side, never up.
+        // Presets keep the display's shape and scale it down to the long side, never up.
+        // CUSTOM is taken as typed (made even, so that 1080 stays 1080); unusable text means 1920.
         fun forDisplay(width: Int, height: Int, settings: CaptureSettings = CaptureSettings()): EncoderConfig {
-            val longSide = settings.resolution.longSide ?: maxOf(width, height)
+            val custom = settings.customSize.takeIf { settings.resolution == Resolution.CUSTOM }
+            val longSide = when (settings.resolution) {
+                Resolution.NATIVE -> maxOf(width, height)
+                else -> settings.resolution.longSide ?: Resolution.P1920.longSide!!
+            }
             val scale = minOf(1.0, longSide.toDouble() / maxOf(width, height))
             fun side(pixels: Int) = maxOf(ALIGNMENT, (pixels * scale).toInt() / ALIGNMENT * ALIGNMENT)
-            val w = side(width)
-            val h = side(height)
+            val w = custom?.let { it.first / 2 * 2 } ?: side(width)
+            val h = custom?.let { it.second / 2 * 2 } ?: side(height)
             val max = if (settings.fps > 30) MAX_BITRATE_60 else MAX_BITRATE_30
             val automatic = (w.toLong() * h * settings.fps * BITS_PER_PIXEL).toLong()
                 .coerceIn(MIN_BITRATE.toLong(), max.toLong()).toInt()

@@ -27,6 +27,18 @@ class EncoderConfigTest {
     }
 
     @Test
+    fun customWidthAndHeightAreTakenAsTyped() {
+        fun config(width: String, height: String) = EncoderConfig.forDisplay(
+            1080, 2400, CaptureSettings(resolution = Resolution.CUSTOM, widthText = width, heightText = height),
+        ).let { it.width to it.height }
+
+        assertEquals(1920 to 1080, config("1920", "1080"))
+        assertEquals(1080 to 1920, config(" 1081", "1920"))
+        assertEquals(864 to 1920, config("", "1080"))
+        assertEquals(864 to 1920, config("1920", "9000"))
+    }
+
+    @Test
     fun bitrateStaysInRange() {
         assertEquals(2_000_000, EncoderConfig.forDisplay(320, 480).bitrate)
         assertEquals(7_464_960, EncoderConfig.forDisplay(1080, 2400).bitrate)
