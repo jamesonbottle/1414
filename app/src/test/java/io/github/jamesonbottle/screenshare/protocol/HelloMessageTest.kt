@@ -1,5 +1,6 @@
 package io.github.jamesonbottle.screenshare.protocol
 
+import io.github.jamesonbottle.screenshare.encode.AudioCodec
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import org.json.JSONObject
 import org.junit.Assert.assertNull
@@ -180,5 +181,15 @@ class HelloMessageTest {
         assertEquals(AudioConfig(192_000), HelloMessage.parse(sent.toJson()).audio)
         val silent = HelloMessage.create("Pixel", 1080, 1920, 30, input = false)
         assertNull(HelloMessage.parse(silent.toJson()).audio)
+    }
+
+    @Test
+    fun audioCodecRoundTripsAndDefaultsToAac() {
+        val opus = AudioConfig(128_000, AudioCodec.OPUS)
+        val sent = HelloMessage.create("Pixel", 1080, 1920, 30, input = false, audio = opus)
+
+        assertEquals(opus, HelloMessage.parse(sent.toJson()).audio)
+        val unnamed = String(sent.toJson()).replace(Regex(",\\s*\"codec\":\"opus\"|\"codec\":\"opus\"\\s*,"), "")
+        assertEquals(AudioCodec.AAC, HelloMessage.parse(unnamed.toByteArray()).audio?.codec)
     }
 }

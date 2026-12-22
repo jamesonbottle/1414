@@ -1,6 +1,7 @@
 package io.github.jamesonbottle.screenshare.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -20,12 +23,17 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.jamesonbottle.screenshare.R
+import io.github.jamesonbottle.screenshare.encode.AudioCodec
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
 import io.github.jamesonbottle.screenshare.encode.StreamSettings
@@ -133,6 +141,7 @@ private fun SettingsSection(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth(),
     )
+    CodecMenu(settings.audioCodec) { onSettings(settings.copy(audioCodec = it)) }
     OutlinedTextField(
         value = settings.audioKbps,
         onValueChange = { text -> onSettings(settings.copy(audioKbps = text.filter { it in '0'..'9' }.take(3))) },
@@ -156,9 +165,30 @@ private fun SettingsSection(
         style = MaterialTheme.typography.bodySmall,
     )
     Text(
-        stringResource(R.string.will_send_audio, AudioConfig.from(settings).bitrate / 1000),
+        stringResource(R.string.will_send_audio, settings.audioCodec.label, AudioConfig.from(settings).bitrate / 1000),
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+@Composable
+private fun CodecMenu(selected: AudioCodec, onSelect: (AudioCodec) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.audio_codec_choice, selected.label))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            AudioCodec.entries.forEach { codec ->
+                DropdownMenuItem(
+                    text = { Text(codec.label) },
+                    onClick = {
+                        onSelect(codec)
+                        open = false
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable

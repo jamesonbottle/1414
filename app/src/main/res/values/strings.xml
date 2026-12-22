@@ -35,5 +35,6 @@
     <string name="fps_choice">%1$d fps</string>
     <string name="will_send">Will send %1$dx%2$d · %3$d fps · %4$.1f Mbit/s</string>
     <string name="audio_bitrate_label">Audio bitrate (kbit/s, 64–320)</string>
-    <string name="will_send_audio">Audio: AAC %1$d kbit/s, if recording is allowed</string>
+    <string name="will_send_audio">Audio: %1$s %2$d kbit/s, if recording is allowed</string>
+    <string name="audio_codec_choice">Audio codec: %1$s ▾</string>
 </resources>

@@ -6,7 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 
-// PCM from an AudioRecord → AAC-LC frames with ADTS headers. One thread reads, encodes and frees both.
+// PCM from an AudioRecord → AAC-LC frames with ADTS headers, or bare Opus packets. One thread reads, encodes and frees both.
 // ptsUs counts from originUs on the CLOCK_MONOTONIC clock, the one the video timestamps use.
 // Takes ownership of the record. onFrame and onError run on the encoder thread.
 class AudioEncoder(
@@ -16,8 +16,10 @@ class AudioEncoder(
     private val onFrame: (ptsUs: Long, frame: ByteArray) -> Unit,
     private val onError: (String) -> Unit,
 ) {
+    private val chunkBytes = config.codec.samplesPerPacket * BYTES_PER_FRAME // one packet
+
     private val codec = try {
-        MediaCodec.createEncoderByType(MIME)
+        MediaCodec.createEncoderByType(config.codec.mime)
     } catch (e: Exception) {
         record.release()
         throw e
@@ -27,10 +29,12 @@ class AudioEncoder(
 
     init {
         try {
-            val format = MediaFormat.createAudioFormat(MIME, config.sampleRate, config.channels).apply {
-                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            val format = MediaFormat.createAudioFormat(config.codec.mime, config.sampleRate, config.channels).apply {
+                if (config.codec == AudioCodec.AAC) {
+                    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                }
                 setInteger(MediaFormat.KEY_BIT_RATE, config.bitrate)
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, CHUNK_BYTES)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, chunkBytes)
             }
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         } catch (e: Exception) {
@@ -57,7 +61,7 @@ class AudioEncoder(
             codec.start()
             record.startRecording()
             check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "recording did not start" }
-            val chunk = ByteArray(CHUNK_BYTES)
+            val chunk = ByteArray(chunkBytes)
             val info = MediaCodec.BufferInfo()
             var framesRead = 0L
             while (!stopping) {
@@ -107,17 +111,16 @@ class AudioEncoder(
             buffer.position(info.offset).limit(info.offset + info.size)
             val data = ByteArray(info.size).also { buffer.get(it) }
             codec.releaseOutputBuffer(index, false)
-            // The codec config is not sent: every ADTS header carries it.
+            // The codec config is not sent: ADTS headers carry AAC's, and Opus packets need none.
             if (data.isNotEmpty() && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                onFrame(maxOf(0, info.presentationTimeUs), Adts.wrap(data))
+                val packet = if (config.codec == AudioCodec.AAC) Adts.wrap(data) else data
+                onFrame(maxOf(0, info.presentationTimeUs), packet)
             }
         }
     }
 
     private companion object {
-        const val MIME = MediaFormat.MIMETYPE_AUDIO_AAC
         const val BYTES_PER_FRAME = 4 // 16-bit stereo
-        const val CHUNK_BYTES = 1024 * BYTES_PER_FRAME // one AAC frame
         const val TIMEOUT_US = 10_000L
     }
 }

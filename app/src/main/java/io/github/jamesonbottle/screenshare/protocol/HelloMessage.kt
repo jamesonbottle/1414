@@ -1,5 +1,6 @@
 package io.github.jamesonbottle.screenshare.protocol
 
+import io.github.jamesonbottle.screenshare.encode.AudioCodec
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import org.json.JSONException
 import org.json.JSONObject
@@ -39,7 +40,7 @@ class HelloMessage(
             audio?.let {
                 put(
                     "audio",
-                    JSONObject().put("sampleRate", it.sampleRate).put("channels", it.channels).put("bitrate", it.bitrate),
+                    JSONObject().put("sampleRate", it.sampleRate).put("channels", it.channels).put("bitrate", it.bitrate).put("codec", it.codec.wireName),
                 )
             }
         }
@@ -93,7 +94,13 @@ class HelloMessage(
             val audio = value as? JSONObject ?: throw IllegalArgumentException("audio must be an object")
             require(audio.int("sampleRate") == AudioConfig.SAMPLE_RATE) { "unsupported sample rate" }
             require(audio.int("channels") == AudioConfig.CHANNELS) { "unsupported channel count" }
-            return AudioConfig(audio.int("bitrate"))
+            // Absent = AAC.
+            val codec = if (audio.has("codec")) {
+                requireNotNull(AudioCodec.fromWireName(audio.string("codec"))) { "unsupported audio codec" }
+            } else {
+                AudioCodec.AAC
+            }
+            return AudioConfig(audio.int("bitrate"), codec)
         }
 
         // Types are checked here because the platform JSONObject coerces (getInt("1920") = 1920,

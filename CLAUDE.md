@@ -5,9 +5,9 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10 and M12 done; M13 (keyboard) and M15 (Opus) planned only
-- Untested - M9 and M10 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
-- Next - check M9 and M10 on devices
+- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10, M12 and M15 done; M13 (keyboard) planned only
+- Untested - M9, M10 and M15 (Opus) on devices; no Android SDK in the authoring sandbox, CI is the only Android build
+- Next - check M9, M10 and M15 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
@@ -23,8 +23,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [ ] M13 Keyboard input from the PC (plan only) - text and editing keys into the focused field
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 - M14 Constant frame rate and bitrate switches - dropped (user choice 2026-12-22, current behavior is fine): no native MediaCodec setting holds either on a still screen; frame repeats are limited, CBR does not pad
-- [ ] M15 Opus audio (plan only) - audio codec dropdown (AAC default, Opus) beside the audio bitrate field, saved with the stream settings
-  - Encode - MediaCodec Opus encoder, 20 ms packets, no ADTS header; Hello `audio` names the codec; PC side is 1313 M15, whose playback check comes first
+- [x] M15 Opus audio - codec dropdown (AAC default), saved; MediaCodec Opus encoder, 20 ms packets, Hello `audio.codec`; not checked on devices; PC side is 1313 M15
 
 ## Rules
 
@@ -70,6 +69,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Encode - MediaCodec H.264 with input Surface (hardware) - software encoders, third-party libs
 - Audio capture - AudioPlaybackCapture (media, game, unknown usages) - REMOTE_SUBMIX (system only); microphone (not the phone's sound)
 - Audio encode - MediaCodec AAC-LC, ADTS headers added by Adts - MediaMuxer (writes files); raw AAC with a config frame
+- Opus - MediaCodec audio/opus encoder (platform) - bundled libopus
+- Codec menu - OutlinedButton with DropdownMenu - ExposedDropdownMenuBox (experimental API)
 - Audio off switch - none; refusing the microphone permission shares without audio - a separate switch (not asked for)
 - Connection - SSLSocket, TLS 1.3 - Miracast (user requires regular connection; Android has no public sender API beyond opening Settings.ACTION_CAST_SETTINGS)
 - Discovery - NsdManager discoverServices + ServiceInfoCallback - third-party mDNS; manual IP entry (removed)
@@ -140,8 +141,9 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - capture/ScreenCaptureService.kt - foreground service (type mediaProjection), started after Accept: startForeground first, then one ScreenMirror; notification Stop ends the session
 - capture/ScreenMirror.kt - MediaProjection → VirtualDisplay → ScreenEncoder, plus AudioEncoder when there is audio; sets the shared timestamp zero; built whole or not at all; projection onStop ends the session
 - capture/PlaybackRecord.kt - AudioRecord over AudioPlaybackCapture, 48 kHz stereo 16-bit
-- encode/AudioConfig.kt - typed audio bitrate → bit/s (64-320 kbps, empty 128), sample rate, channels
-- encode/AudioEncoder.kt - own thread: AudioRecord → MediaCodec AAC-LC → ADTS frames with ptsUs on the video's clock and zero
+- encode/AudioCodec.kt - AAC or Opus: Hello name, label, MIME, samples per packet
+- encode/AudioConfig.kt - typed audio bitrate → bit/s (64-320 kbps, empty 128), codec, sample rate, channels
+- encode/AudioEncoder.kt - own thread: AudioRecord → MediaCodec → AAC-LC ADTS frames or Opus packets with ptsUs on the video's clock and zero
 - encode/Adts.kt - 7-byte ADTS header
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
 - encode/EncoderInfo.kt - name, hardware flag, size and target bitrate of the running encoder
