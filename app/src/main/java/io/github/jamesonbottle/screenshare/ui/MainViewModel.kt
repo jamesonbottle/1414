@@ -13,6 +13,7 @@ import io.github.jamesonbottle.screenshare.encode.SettingsStore
 import io.github.jamesonbottle.screenshare.encode.StreamSettings
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.net.PcDiscovery
+import io.github.jamesonbottle.screenshare.net.answering
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,7 +48,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Stops searching a few seconds after the screen leaves the foreground.
     val pcs: StateFlow<List<FoundPc>> = discoveryAllowed
-        .flatMapLatest { allowed -> if (allowed) discovery.pcs() else flowOf(emptyList()) }
+        .flatMapLatest { allowed -> if (allowed) discovery.pcs().answering() else flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_DELAY_MS), emptyList())
 
     // Call once local network access is granted.
