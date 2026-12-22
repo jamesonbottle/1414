@@ -6,7 +6,6 @@ import android.net.nsd.NsdManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.jamesonbottle.screenshare.App
-import io.github.jamesonbottle.screenshare.encode.CaptureSettings
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.net.PcDiscovery
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,7 +33,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val control = MutableStateFlow(false)
 
     // Frame rate, resolution and bitrate for the next session; defaults at every app start.
-    val settings = MutableStateFlow(CaptureSettings())
+    val video = MutableStateFlow(VideoForm())
 
     // Stops searching a few seconds after the screen leaves the foreground.
     val pcs: StateFlow<List<FoundPc>> = discoveryAllowed
@@ -50,8 +49,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val manualEncrypted = MutableStateFlow(true)
 
     fun start(host: String, port: Int, encrypted: Boolean, resultCode: Int, data: Intent) {
+        val choice = video.value.choice() ?: return // the buttons are off while a field is wrong
         val allow = control.value && encrypted // no PC control without TLS
-        controller.start(host, port, app.screenSource(resultCode, data, allow, settings.value), allow, encrypted)
+        controller.start(host, port, app.screenSource(resultCode, data, allow, choice), allow, encrypted)
     }
 
     fun confirmUnencrypted(host: String, port: Int) = controller.confirmUnencrypted(host, port)

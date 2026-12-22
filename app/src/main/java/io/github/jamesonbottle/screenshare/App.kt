@@ -8,10 +8,11 @@ import io.github.jamesonbottle.screenshare.capture.Capture
 import io.github.jamesonbottle.screenshare.capture.CaptureSink
 import io.github.jamesonbottle.screenshare.capture.CaptureSource
 import io.github.jamesonbottle.screenshare.capture.ScreenCaptureService
-import io.github.jamesonbottle.screenshare.encode.CaptureSettings
-import io.github.jamesonbottle.screenshare.encode.EncoderConfig
-import io.github.jamesonbottle.screenshare.input.FrameMapping
+import io.github.jamesonbottle.screenshare.encode.DeviceEncoder
+import io.github.jamesonbottle.screenshare.encode.VideoChoice
+import io.github.jamesonbottle.screenshare.encode.planVideo
 import io.github.jamesonbottle.screenshare.input.InputService
+import io.github.jamesonbottle.screenshare.input.PictureMapping
 import io.github.jamesonbottle.screenshare.input.TouchInjector
 import io.github.jamesonbottle.screenshare.protocol.HelloMessage
 import io.github.jamesonbottle.screenshare.protocol.InputMessage
@@ -23,10 +24,10 @@ class App : Application() {
 
     // One session's capture, from a fresh projection consent.
     // control: the "Allow PC control" switch; Hello `input` also needs the accessibility service running.
-    fun screenSource(resultCode: Int, data: Intent, control: Boolean, settings: CaptureSettings): CaptureSource {
+    fun screenSource(resultCode: Int, data: Intent, control: Boolean, video: VideoChoice): CaptureSource {
         val windows = getSystemService(WindowManager::class.java)
         val bounds = windows.maximumWindowMetrics.bounds
-        val config = EncoderConfig.forDisplay(bounds.width(), bounds.height(), settings)
+        val config = planVideo(bounds.width(), bounds.height(), video, DeviceEncoder.sizeStep)
         return object : CaptureSource {
             override fun hello(): HelloMessage {
                 val name = Build.MODEL.filterNot { it.isISOControl() }
@@ -38,7 +39,7 @@ class App : Application() {
             // The screen as it is now, so that a rotated phone maps correctly.
             override fun toScreen(message: InputMessage): InputMessage? {
                 val screen = windows.maximumWindowMetrics.bounds
-                return FrameMapping(config.width, config.height, screen.width(), screen.height()).toScreen(message)
+                return PictureMapping(config.width, config.height, screen.width(), screen.height()).toScreen(message)
             }
 
             override fun start(sink: CaptureSink): Capture =

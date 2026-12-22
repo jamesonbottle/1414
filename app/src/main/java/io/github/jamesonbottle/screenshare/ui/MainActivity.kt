@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
             ScreenShareTheme {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 val stats by viewModel.stats.collectAsStateWithLifecycle()
-                val settings by viewModel.settings.collectAsStateWithLifecycle()
+                val video by viewModel.video.collectAsStateWithLifecycle()
                 val pcs by viewModel.pcs.collectAsStateWithLifecycle()
                 val control by viewModel.control.collectAsStateWithLifecycle()
                 val withLocalNetwork = rememberLocalNetworkGate()
@@ -49,8 +49,8 @@ class MainActivity : ComponentActivity() {
                 MainScreen(
                     state = state,
                     stats = stats,
-                    settings = settings,
-                    onSettings = { viewModel.settings.value = it },
+                    video = video,
+                    onVideo = { viewModel.video.value = it },
                     pcs = pcs,
                     onStart = { host, port, encrypted ->
                         if (encrypted) connect(host, port, true) else viewModel.confirmUnencrypted(host, port)

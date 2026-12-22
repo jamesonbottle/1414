@@ -27,7 +27,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.jamesonbottle.screenshare.R
-import io.github.jamesonbottle.screenshare.encode.CaptureSettings
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.session.SessionState
 import io.github.jamesonbottle.screenshare.stats.VideoStats
@@ -36,8 +35,8 @@ import io.github.jamesonbottle.screenshare.stats.VideoStats
 fun MainScreen(
     state: SessionState,
     stats: VideoStats?,
-    settings: CaptureSettings,
-    onSettings: (CaptureSettings) -> Unit,
+    video: VideoForm,
+    onVideo: (VideoForm) -> Unit,
     pcs: List<FoundPc>,
     onStart: (String, Int, Boolean) -> Unit,
     onStop: () -> Unit,
@@ -61,11 +60,13 @@ fun MainScreen(
     ) {
         when (state) {
             is SessionState.Idle, is SessionState.Error -> {
-                CaptureControls(settings, onSettings)
+                VideoSection(video, onVideo)
+                val videoReady = video.choice() != null
                 Text(stringResource(if (pcs.isEmpty()) R.string.searching else R.string.pcs_found))
                 pcs.forEach { pc ->
                     OutlinedButton(
                         onClick = { onStart(pc.host, pc.port, pc.encrypted) },
+                        enabled = videoReady,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(if (pc.encrypted) pc.name else stringResource(R.string.pc_unencrypted, pc.name)) }
                 }
@@ -94,7 +95,7 @@ fun MainScreen(
                 }
                 Button(
                     onClick = { portNumber?.let { onStart(host, it, manualEncrypted) } },
-                    enabled = host.isNotEmpty() && portNumber != null,
+                    enabled = videoReady && host.isNotEmpty() && portNumber != null,
                 ) { Text(stringResource(R.string.start)) }
                 if (state is SessionState.Error) {
                     Text(state.message, color = MaterialTheme.colorScheme.error)
