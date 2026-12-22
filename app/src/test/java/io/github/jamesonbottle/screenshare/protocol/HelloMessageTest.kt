@@ -2,8 +2,8 @@ package io.github.jamesonbottle.screenshare.protocol
 
 import io.github.jamesonbottle.screenshare.encode.AudioCodec
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
-import org.json.JSONObject
 import io.github.jamesonbottle.screenshare.encode.VideoCodec
+import org.json.JSONObject
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -177,10 +177,10 @@ class HelloMessageTest {
 
     @Test
     fun videoCodecIsH264UnlessNamed() {
-        val plain = HelloMessage("P", 288, 640, 30, false, highBytes)
+        val plain = HelloMessage("P", 288, 640, 30, false, nonceBytes)
         assertEquals(VideoCodec.H264, HelloMessage.parse(plain.toJson()).videoCodec)
 
-        val hevc = HelloMessage("P", 288, 640, 30, false, highBytes, videoCodec = VideoCodec.H265)
+        val hevc = HelloMessage("P", 288, 640, 30, false, nonceBytes, videoCodec = VideoCodec.H265)
         assertEquals(VideoCodec.H265, HelloMessage.parse(hevc.toJson()).videoCodec)
     }
 
