@@ -19,7 +19,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [x] M9 Custom bitrate and resolution, 30 or 60 fps - phone only, fixed for a session, saved (StreamSettings, SettingsStore, EncoderConfig); not checked on devices; PC side is 1313 M9
 - [x] M10 Phone owns encryption, control only on the PC, manual address removed - Encryption switch applies to the tapped PC; Allow-control switch replaced by accessibility service status; not checked on devices; PC side is 1313 M10
 - M11 - PC only (1313: window takes the video's shape)
-- [x] M12 Audio - AudioPlaybackCapture → AAC-LC ADTS, 64-320 kbps field (empty = 128), saved; audio and video ptsUs share one zero; audio written before queued video; no audio if RECORD_AUDIO is refused; not checked on devices; PC side is 1313 M12
+- [x] M12 Audio - AudioPlaybackCapture → AAC-LC ADTS, 64-320 kbps field (empty = 128), saved; audio and video ptsUs share one zero; audio written before queued video; no audio if RECORD_AUDIO is refused; CI green (run 51050667278); not checked on devices; PC side is 1313 M12
 - [ ] M13 Keyboard input from the PC (plan only) - text and editing keys into the focused field
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 - M14 Constant frame rate and bitrate switches - dropped (user choice 2026-12-22, current behavior is fine): no native MediaCodec setting holds either on a still screen; frame repeats are limited, CBR does not pad
