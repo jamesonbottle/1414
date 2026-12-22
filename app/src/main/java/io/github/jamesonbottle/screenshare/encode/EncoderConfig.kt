@@ -1,5 +1,7 @@
 package io.github.jamesonbottle.screenshare.encode
 
+import kotlin.math.roundToInt
+
 // Fixed for the whole session; the same size and fps go into Hello.
 data class EncoderConfig(val width: Int, val height: Int, val fps: Int, val bitrate: Int) {
     companion object {
@@ -25,23 +27,31 @@ data class EncoderConfig(val width: Int, val height: Int, val fps: Int, val bitr
             return EncoderConfig(w, h, settings.fps, bitrate)
         }
 
+        // Always the display's shape, so the system adds no black bars. A typed width and height are
+        // limits the picture fits into; one alone limits its own side.
         private fun size(displayWidth: Int, displayHeight: Int, width: Int?, height: Int?): Pair<Int, Int> {
-            if (width == null && height == null) {
-                // The display's shape, never scaled up.
-                val displayLong = maxOf(displayWidth, displayHeight)
-                val long = minOf(AUTO_LONG_SIDE, displayLong)
-                fun side(pixels: Int) = maxOf(
-                    AUTO_ALIGNMENT,
-                    (pixels.toLong() * long / displayLong).toInt() / AUTO_ALIGNMENT * AUTO_ALIGNMENT,
-                )
-                return side(displayWidth) to side(displayHeight)
-            }
+            if (width == null && height == null) return automaticSize(displayWidth, displayHeight)
+            val wanted = minOf(
+                width?.let { it.toDouble() / displayWidth } ?: Double.MAX_VALUE,
+                height?.let { it.toDouble() / displayHeight } ?: Double.MAX_VALUE,
+            )
+            val smallest = MIN_SIDE.toDouble() / minOf(displayWidth, displayHeight)
+            val largest = MAX_SIDE.toDouble() / maxOf(displayWidth, displayHeight)
+            val scale = wanted.coerceAtLeast(smallest).coerceAtMost(largest)
             // H.264 4:2:0 needs even sides.
-            fun side(pixels: Long) = pixels.coerceIn(MIN_SIDE.toLong(), MAX_SIDE.toLong()).toInt() / 2 * 2
-            val w = width?.let { side(it.toLong()) }
-            val h = height?.let { side(it.toLong()) }
-            return (w ?: side(h!!.toLong() * displayWidth / displayHeight)) to
-                (h ?: side(w!!.toLong() * displayHeight / displayWidth))
+            fun side(pixels: Int) = (pixels * scale).roundToInt() / 2 * 2
+            return side(displayWidth) to side(displayHeight)
+        }
+
+        // The long side at most 1920 and never scaled up.
+        private fun automaticSize(displayWidth: Int, displayHeight: Int): Pair<Int, Int> {
+            val displayLong = maxOf(displayWidth, displayHeight)
+            val long = minOf(AUTO_LONG_SIDE, displayLong)
+            fun side(pixels: Int) = maxOf(
+                AUTO_ALIGNMENT,
+                (pixels.toLong() * long / displayLong).toInt() / AUTO_ALIGNMENT * AUTO_ALIGNMENT,
+            )
+            return side(displayWidth) to side(displayHeight)
         }
     }
 }

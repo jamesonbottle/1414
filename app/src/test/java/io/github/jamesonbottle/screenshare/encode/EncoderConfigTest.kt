@@ -19,9 +19,10 @@ class EncoderConfigTest {
     }
 
     @Test
-    fun chosenWidthAndHeightAreUsedAsTyped() {
-        assertEquals(1920 to 1080, size(1080, 2400, "1920", "1080"))
-        assertEquals(1280 to 720, size(1080, 2400, "1280", "720"))
+    fun widthAndHeightAreLimitsAndTheScreenShapeIsKept() {
+        assertEquals(486 to 1080, size(1080, 2400, "1920", "1080"))
+        assertEquals(324 to 720, size(1080, 2400, "1280", "720"))
+        assertEquals(1280 to 576, size(2400, 1080, "1280", "720"))
     }
 
     @Test
@@ -32,8 +33,9 @@ class EncoderConfigTest {
 
     @Test
     fun chosenSidesAreEvenAndInRange() {
-        assertEquals(1080 to 720, size(1080, 2400, "1081", "721"))
-        assertEquals(4096 to 144, size(1080, 2400, "9999", "10"))
+        assertEquals(324 to 720, size(1080, 2400, "1081", "721"))
+        assertEquals(1842 to 4096, size(1080, 2400, "9999"))
+        assertEquals(144 to 320, size(1080, 2400, h = "10"))
     }
 
     @Test

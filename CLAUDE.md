@@ -81,7 +81,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Service handle - `InputService.instance` set in onServiceConnected, cleared in onUnbind (system creates the service, the app cannot) - bound service or broadcast
 - Encryption mode - owned by the phone: one Encryption switch, on at app start, not persisted; PC detects it from the first byte - PC-side switch advertised as TXT `tls`
 - Stream settings - SharedPreferences - DataStore (new dependency for three values)
-- Resolution choice - width and height as typed (even, 144-4096); one empty follows the display shape; both empty = automatic; a different shape gives black bars, which FrameMapping removes from control coordinates - long side only
+- Resolution choice - width and height are limits (144-4096, even); the picture keeps the screen's shape inside them, so the video has no black bars; both empty = automatic - exact typed size (the system adds bars); stretching or cropping (needs a GL stage)
 - Session settings - on the phone, before a session only - PC-side or mid-stream controls (protocol change)
 - Encoder limits - bitrate clamped to VideoCapabilities.bitrateRange; an unsupported size or rate fails at configure with a message - blocking on areSizeAndRateSupported up front
 - Plaintext link - plain java.net.Socket in PlainConnector - TLS NULL cipher suite (TLS 1.3 has none)
@@ -137,7 +137,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - encode/EncoderInfo.kt - name, hardware flag, size and target bitrate of the running encoder
 - encode/StreamSettings.kt - width, height, bitrate and fps (30 or 60) as the user typed them; empty = automatic
 - encode/SettingsStore.kt - StreamSettings in SharedPreferences
-- encode/EncoderConfig.kt - settings and display size → size (chosen, or display shape with long side 1920 at most in multiples of 16), fps, bitrate (1-50 Mbit/s, automatic 2-12)
+- encode/EncoderConfig.kt - settings and display size → size (always the display's shape: fitted into the typed limits, or long side 1920 at most in multiples of 16), fps, bitrate (1-50 Mbit/s, automatic 2-12)
 - encode/ScreenEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder, repeats still frames; all codec calls on its own thread; requestKeyframe; reports EncoderInfo on output format change
 - encode/AccessUnits.kt - encoder output → access units: SPS and PPS before every IDR, pts from zero
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list
@@ -167,7 +167,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/InputMessageTest.kt - decode each type, extreme coordinates, signed dy, wrong length, unknown action (TouchInjector is untested: it needs a device)
 - stats/VideoStatsTest.kt - rates, totals, zero interval
 - net/StreamSenderTest.kt - counters, drop-until-IDR, write failure, silence after Bye, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
-- encode/EncoderConfigTest.kt - scaling, alignment, chosen and automatic size and bitrate, fps
+- encode/EncoderConfigTest.kt - scaling, alignment, limits keeping the shape, automatic size and bitrate, fps
 - input/FrameMappingTest.kt - same shape, bars at the sides, bars above and below
 - input/GesturePlannerTest.kt - one step at a time, double tap, scroll accumulation, release, cancel
 - encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output
