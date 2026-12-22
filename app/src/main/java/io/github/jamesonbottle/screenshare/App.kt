@@ -19,8 +19,8 @@ class App : Application() {
     val sessionController by lazy { SessionController(MainScope(), input = TouchInjector()) }
 
     // One session's capture, from a fresh projection consent.
-    // control: the "Allow PC control" switch; Hello `input` also needs the accessibility service running.
-    fun screenSource(resultCode: Int, data: Intent, control: Boolean): CaptureSource {
+    // allowInput: false on a plaintext link; Hello `input` also needs the accessibility service running.
+    fun screenSource(resultCode: Int, data: Intent, allowInput: Boolean): CaptureSource {
         val bounds = getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
         val config = EncoderConfig.forDisplay(bounds.width(), bounds.height())
         return object : CaptureSource {
@@ -28,7 +28,7 @@ class App : Application() {
                 val name = Build.MODEL.filterNot { it.isISOControl() }
                     .take(HelloMessage.MAX_NAME_LENGTH)
                     .ifBlank { "Android phone" }
-                return HelloMessage.create(name, config.width, config.height, config.fps, input = control && InputService.instance != null)
+                return HelloMessage.create(name, config.width, config.height, config.fps, input = allowInput && InputService.instance != null)
             }
 
             override fun start(sink: CaptureSink): Capture =

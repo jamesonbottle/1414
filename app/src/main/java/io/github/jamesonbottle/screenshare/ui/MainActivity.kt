@@ -34,32 +34,29 @@ class MainActivity : ComponentActivity() {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 val stats by viewModel.stats.collectAsStateWithLifecycle()
                 val pcs by viewModel.pcs.collectAsStateWithLifecycle()
-                val control by viewModel.control.collectAsStateWithLifecycle()
                 val withLocalNetwork = rememberLocalNetworkGate()
                 LaunchedEffect(Unit) { withLocalNetwork { viewModel.allowDiscovery() } }
                 val askCapture = rememberProjectionConsent(viewModel::start)
-                val manualEncrypted by viewModel.manualEncrypted.collectAsStateWithLifecycle()
-                val connect = { host: String, port: Int, encrypted: Boolean ->
+                val encrypted by viewModel.encrypted.collectAsStateWithLifecycle()
+                val connect = { host: String, port: Int, tls: Boolean ->
                     withLocalNetwork {
                         viewModel.allowDiscovery()
-                        askCapture(host, port, encrypted)
+                        askCapture(host, port, tls)
                     }
                 }
                 MainScreen(
                     state = state,
                     stats = stats,
                     pcs = pcs,
-                    onStart = { host, port, encrypted ->
+                    onStart = { host, port ->
                         if (encrypted) connect(host, port, true) else viewModel.confirmUnencrypted(host, port)
                     },
-                    manualEncrypted = manualEncrypted,
-                    onManualEncrypted = { viewModel.manualEncrypted.value = it },
+                    encrypted = encrypted,
+                    onEncrypted = { viewModel.encrypted.value = it },
                     onConfirmUnencrypted = { host, port -> connect(host, port, false) },
                     onCancelUnencrypted = viewModel::cancelUnencrypted,
                     onStop = viewModel::stop,
-                    control = control,
                     inputServiceOn = inputServiceOn,
-                    onControl = viewModel::setControl,
                     onOpenAccessibilitySettings = {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },

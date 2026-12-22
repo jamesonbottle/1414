@@ -3,7 +3,7 @@ package io.github.jamesonbottle.screenshare.net
 import java.net.InetSocketAddress
 import java.net.Socket
 
-// Plaintext link, used only after the ConfirmUnencrypted screen (docs/PROTOCOL.md "Encryption toggle").
+// Plaintext link, used only after the ConfirmUnencrypted screen (docs/PROTOCOL.md "Encryption").
 object PlainConnector {
     private const val CONNECT_TIMEOUT_MS = 10_000
 

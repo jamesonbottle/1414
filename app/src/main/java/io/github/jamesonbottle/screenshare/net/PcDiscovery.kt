@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import java.net.Inet4Address
 import java.util.concurrent.Executor
 
-data class FoundPc(val name: String, val host: String, val port: Int, val encrypted: Boolean)
+data class FoundPc(val name: String, val host: String, val port: Int)
 
 class PcDiscovery(private val nsd: NsdManager, private val executor: Executor) {
     // The PCs currently on the network. Discovery runs while the flow is collected.
@@ -28,7 +28,7 @@ class PcDiscovery(private val nsd: NsdManager, private val executor: Executor) {
             if (found.remove(name) != null) publish()
         }
 
-        // Resolves one service and follows changes to its address, port and TXT record.
+        // Resolves one service and follows changes to its address and port.
         fun watch(service: NsdServiceInfo) {
             val name = service.serviceName
             if (closed || name in callbacks) return
@@ -43,7 +43,7 @@ class PcDiscovery(private val nsd: NsdManager, private val executor: Executor) {
                     val address = addresses.firstOrNull { it is Inet4Address } ?: addresses.firstOrNull()
                     val host = address?.hostAddress ?: return
                     if (closed || info.port !in 1..65535) return
-                    found[name] = FoundPc(name, host, info.port, isEncrypted(info.attributes["tls"]))
+                    found[name] = FoundPc(name, host, info.port)
                     publish()
                 }
 
@@ -89,7 +89,5 @@ class PcDiscovery(private val nsd: NsdManager, private val executor: Executor) {
         private const val TAG = "PcDiscovery"
         private const val SERVICE_TYPE = "_screenshare._tcp"
 
-        // TXT `tls`: only an explicit 0 means plaintext; absent or junk means encrypted (docs/PROTOCOL.md).
-        fun isEncrypted(tls: ByteArray?): Boolean = tls?.toString(Charsets.UTF_8)?.trim() != "0"
     }
 }

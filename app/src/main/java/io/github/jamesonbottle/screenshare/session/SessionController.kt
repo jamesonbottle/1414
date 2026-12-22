@@ -51,15 +51,6 @@ class SessionController(
     private val _stats = MutableStateFlow<VideoStats?>(null)
     val stats: StateFlow<VideoStats?> = _stats.asStateFlow()
 
-    // The phone user's "Allow PC control" switch. Frames are used only while it is on and Hello `input` was true.
-    @Volatile private var controlOn = false
-
-    // Main thread. Turning control off finishes an open touch; the session goes on.
-    fun setControl(on: Boolean) {
-        controlOn = on
-        if (!on) input?.release()
-    }
-
     // Asks before any plaintext link; only the UI's "Connect anyway" leads on to start(encrypted = false).
     fun confirmUnencrypted(host: String, port: Int) {
         stop()
@@ -70,9 +61,8 @@ class SessionController(
         if (_state.value is SessionState.ConfirmUnencrypted) _state.value = SessionState.Idle
     }
 
-    fun start(host: String, port: Int, source: CaptureSource, control: Boolean = false, encrypted: Boolean = true) {
+    fun start(host: String, port: Int, source: CaptureSource, encrypted: Boolean = true) {
         stop()
-        controlOn = control && encrypted
         val session = Session()
         current = session
         _state.value = SessionState.Connecting
@@ -216,11 +206,11 @@ class SessionController(
         }
     }
 
-    // Read loop thread → main thread, in order. A stale or switched-off session delivers nothing.
+    // Read loop thread → main thread, in order. Nothing unless Hello `input` was true; a stale session delivers nothing.
     private fun deliver(session: Session, inputAllowed: Boolean, message: InputMessage) {
-        if (input == null || !inputAllowed || !controlOn) return
+        if (input == null || !inputAllowed) return
         scope.launch {
-            if (current === session && controlOn) input.handle(message)
+            if (current === session) input.handle(message)
         }
     }
 

@@ -29,9 +29,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val state = controller.state
     val stats = controller.stats
 
-    // "Allow PC control": off at every app start, never persisted.
-    val control = MutableStateFlow(false)
-
     // Stops searching a few seconds after the screen leaves the foreground.
     val pcs: StateFlow<List<FoundPc>> = discoveryAllowed
         .flatMapLatest { allowed -> if (allowed) discovery.pcs() else flowOf(emptyList()) }
@@ -42,22 +39,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         discoveryAllowed.value = true
     }
 
-    // Manual host:port has no TXT record, so the phone has its own switch; on at every app start.
-    val manualEncrypted = MutableStateFlow(true)
+    // The encryption mode is the phone's choice; on at every app start, never persisted.
+    val encrypted = MutableStateFlow(true)
 
     fun start(host: String, port: Int, encrypted: Boolean, resultCode: Int, data: Intent) {
-        val allow = control.value && encrypted // no PC control without TLS
-        controller.start(host, port, app.screenSource(resultCode, data, allow), allow, encrypted)
+        val source = app.screenSource(resultCode, data, allowInput = encrypted) // no PC control without TLS
+        controller.start(host, port, source, encrypted)
     }
 
     fun confirmUnencrypted(host: String, port: Int) = controller.confirmUnencrypted(host, port)
 
     fun cancelUnencrypted() = controller.cancelUnencrypted()
-
-    fun setControl(on: Boolean) {
-        control.value = on
-        controller.setControl(on)
-    }
 
     fun stop() = controller.stop()
 

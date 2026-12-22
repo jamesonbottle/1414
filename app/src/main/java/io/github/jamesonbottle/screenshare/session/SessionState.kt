@@ -3,7 +3,7 @@ package io.github.jamesonbottle.screenshare.session
 sealed interface SessionState {
     data object Idle : SessionState
     data object Connecting : SessionState
-    // The PC has encryption off: nothing connects until the user accepts the risk.
+    // Encryption is switched off: nothing connects until the user accepts the risk.
     data class ConfirmUnencrypted(val host: String, val port: Int) : SessionState
     // Plaintext only: no pairing code, waiting for Allow on the PC.
     data object WaitingForAllow : SessionState
