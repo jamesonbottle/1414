@@ -5,19 +5,20 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M3 works on devices; M4 rewritten; M5 to M8 code written
-- Untested - capture and encoder have never run on a device; no Android SDK in the authoring sandbox, CI is the only Android build
-- Next - check M4 to M8 on devices
+- State - M1 to M8 done; all features work on devices (user check 2026-12-22)
+- Untested - nothing known; no Android SDK in the authoring sandbox, CI is the only Android build
+- Next - M9 FPS and bitrate controls
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
-- [x] M4 Capture - rewritten 2026-12-22 (ProjectionConsent, ScreenCaptureService, CaptureTicket, ScreenMirror, ScreenEncoder, AccessUnits); CI green (run 50915700536); never run on a device
-- [ ] M5 Polish - rewritten 2026-12-22 (StreamSender, VideoQueue: keyframe request on drop, Bye, link errors); notification Stop and error states kept; tick after a device check
-- [ ] M6 Input - TouchInjector rewritten 2026-12-22 (GesturePlanner); InputMessage, InputSink, InputService, routing, Allow-control switch kept; tick after a device check
-- [ ] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; code review 2026-12-22 found no defect; tick after a device check
-- [ ] M8 Video stats - written 2026-12-22 (VideoStats, SenderCounters, EncoderInfo, stats lines while streaming); tick after a device check; PC side is 1313 M8
-- [ ] M9 Codec selection - not started; plan: list the phone's hardware encoders for H.264 and HEVC, choose one (example name `c2.qti.hevc.encoder`), fall back to software only if none; send the chosen codec in Hello; PC side decoder choice is 1313 M9; PROTOCOL.md change, edit both repos together; first step is the platform check below, log the result under Decisions
-  - Platform check first (phone) - MediaCodecList(REGULAR_CODECS).codecInfos filtered by isEncoder and supported types; MediaCodecInfo.isHardwareAccelerated, isSoftwareOnly, isVendor, isAlias; MediaCodecInfo.getCapabilitiesForType for size, bitrate and profile limits (Surface input and CBR support per codec); MediaCodec.createByCodecName to force one; MediaCodecList.findEncoderForFormat to let the system choose; check which of these already cover the need before writing any selector
+- [x] M4 Capture - rewritten 2026-12-22 (ProjectionConsent, ScreenCaptureService, CaptureTicket, ScreenMirror, ScreenEncoder, AccessUnits); CI green (run 50915700536); checked on devices
+- [x] M5 Polish - rewritten 2026-12-22 (StreamSender, VideoQueue: keyframe request on drop, Bye, link errors); notification Stop and error states kept; checked on devices
+- [x] M6 Input - TouchInjector rewritten 2026-12-22 (GesturePlanner); InputMessage, InputSink, InputService, routing, Allow-control switch kept; checked on devices
+- [x] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; code review 2026-12-22 found no defect; checked on devices
+- [x] M8 Video stats - written 2026-12-22 (VideoStats, SenderCounters, EncoderInfo, stats lines while streaming); checked on devices; PC side is 1313 M8
+- [ ] M9 FPS and bitrate controls - not started; plan: the user picks fps and bitrate instead of the fixed 30 fps and size-derived 2-12 Mbit/s (EncoderConfig); the stats lines confirm the result; PC side is 1313 M9
+  - Decide first - which side owns the controls (phone, PC or both), the choices offered, whether they change mid-stream or only before a session, whether they persist
+  - Platform check first (phone) - MediaCodec.PARAMETER_KEY_VIDEO_BITRATE for a live bitrate change; whether max-fps-to-encoder can change without a new encoder; MediaCodecInfo.VideoCapabilities for supported fps and bitrate ranges
 
 ## Rules
 
