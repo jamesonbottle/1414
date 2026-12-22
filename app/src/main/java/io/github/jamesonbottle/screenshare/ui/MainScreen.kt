@@ -37,6 +37,8 @@ import io.github.jamesonbottle.screenshare.encode.AudioCodec
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
 import io.github.jamesonbottle.screenshare.encode.StreamSettings
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
+import io.github.jamesonbottle.screenshare.encode.VideoEncoders
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.session.SessionState
 import io.github.jamesonbottle.screenshare.stats.VideoStats
@@ -122,6 +124,12 @@ private fun SettingsSection(
     config: EncoderConfig,
     onSettings: (StreamSettings) -> Unit,
 ) {
+    // No menu on a phone without an H.265 encoder: there is nothing to choose.
+    if (VideoEncoders.available.size > 1) {
+        ChoiceMenu(R.string.video_codec_choice, VideoEncoders.available, settings.videoCodec, VideoCodec::label) {
+            onSettings(settings.copy(videoCodec = it))
+        }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         SideField(settings.width, R.string.width_label, Modifier.weight(1f)) {
             onSettings(settings.copy(width = it))
@@ -141,7 +149,9 @@ private fun SettingsSection(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth(),
     )
-    CodecMenu(settings.audioCodec) { onSettings(settings.copy(audioCodec = it)) }
+    ChoiceMenu(R.string.audio_codec_choice, AudioCodec.entries, settings.audioCodec, AudioCodec::label) {
+        onSettings(settings.copy(audioCodec = it))
+    }
     OutlinedTextField(
         value = settings.audioKbps,
         onValueChange = { text -> onSettings(settings.copy(audioKbps = text.filter { it in '0'..'9' }.take(3))) },
@@ -161,7 +171,14 @@ private fun SettingsSection(
         }
     }
     Text(
-        stringResource(R.string.will_send, config.width, config.height, config.fps, config.bitrate / 1e6),
+        stringResource(
+            R.string.will_send,
+            config.codec.label,
+            config.width,
+            config.height,
+            config.fps,
+            config.bitrate / 1e6,
+        ),
         style = MaterialTheme.typography.bodySmall,
     )
     Text(
@@ -171,18 +188,18 @@ private fun SettingsSection(
 }
 
 @Composable
-private fun CodecMenu(selected: AudioCodec, onSelect: (AudioCodec) -> Unit) {
+private fun <T> ChoiceMenu(title: Int, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.audio_codec_choice, selected.label))
+            Text(stringResource(title, label(selected)))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            AudioCodec.entries.forEach { codec ->
+            options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(codec.label) },
+                    text = { Text(label(option)) },
                     onClick = {
-                        onSelect(codec)
+                        onSelect(option)
                         open = false
                     },
                 )
@@ -213,7 +230,7 @@ private fun StatsSection(stats: VideoStats) {
             Text(stringResource(R.string.stats_no_encoder), style = style)
         } else {
             val kind = stringResource(if (encoder.hardware) R.string.stats_hardware else R.string.stats_software)
-            Text(stringResource(R.string.stats_encoder, encoder.name, kind), style = style)
+            Text(stringResource(R.string.stats_encoder, encoder.codec.label, encoder.name, kind), style = style)
             Text(
                 stringResource(
                     R.string.stats_picture,

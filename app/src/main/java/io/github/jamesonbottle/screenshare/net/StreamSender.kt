@@ -51,6 +51,7 @@ class StreamSender(
     )
 
     suspend fun sendHello(hello: HelloMessage): Unit = withContext(io) {
+        video.codec = hello.videoCodec
         write(FrameType.HELLO, hello.toJson())
     }
 
