@@ -2,7 +2,6 @@ package io.github.jamesonbottle.screenshare.protocol
 
 import io.github.jamesonbottle.screenshare.encode.AudioCodec
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
-import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import org.json.JSONObject
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertArrayEquals
@@ -50,20 +49,6 @@ class HelloMessageTest {
         assertEquals(30, hello.fps)
         assertFalse(hello.input)
         assertArrayEquals(nonceBytes, hello.nonce)
-    }
-
-    @Test
-    fun videoCodecIsH264WhenAbsentAndRoundTripsH265() {
-        assertEquals(VideoCodec.H264, HelloMessage.parse(withField("videoCodec", null)).videoCodec)
-
-        val hello = HelloMessage("P", 288, 640, 30, false, nonceBytes, videoCodec = VideoCodec.H265)
-
-        assertEquals(VideoCodec.H265, HelloMessage.parse(hello.toJson()).videoCodec)
-    }
-
-    @Test
-    fun unknownVideoCodecIsRejected() {
-        for (value in listOf("\"vp9\"", "1", "null")) assertRejected(withField("videoCodec", value), value)
     }
 
     @Test

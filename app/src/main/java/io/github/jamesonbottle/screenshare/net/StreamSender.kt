@@ -102,9 +102,9 @@ class StreamSender(
     }
 
     // Never blocks. Any thread.
-    fun offerVideo(ptsUs: Long, accessUnit: ByteArray, keyframe: Boolean): VideoOffer {
+    fun offerVideo(ptsUs: Long, accessUnit: ByteArray): VideoOffer {
         offered.incrementAndGet()
-        val result = video.offer(ptsUs, accessUnit, keyframe)
+        val result = video.offer(ptsUs, accessUnit)
         if (result != VideoOffer.QUEUED) dropped.incrementAndGet()
         return result
     }

@@ -8,19 +8,19 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 
-// H.264 or H.265 from an input Surface. After the constructor, every codec call happens on the encoder's own
+// H.264 from an input Surface. After the constructor, every codec call happens on the encoder's own
 // thread, so callbacks, keyframe requests and release cannot race. onAccessUnit and onError run there.
 class ScreenEncoder(
     private val config: EncoderConfig,
     originUs: Long,
-    onAccessUnit: (ptsUs: Long, accessUnit: ByteArray, keyframe: Boolean) -> Unit,
+    onAccessUnit: (ptsUs: Long, accessUnit: ByteArray) -> Unit,
     private val onError: (String) -> Unit,
     private val onInfo: (EncoderInfo) -> Unit,
 ) {
     private val thread = HandlerThread("ScreenEncoder").apply { start() }
     private val handler = Handler(thread.looper)
     private val units = AccessUnits(originUs, onAccessUnit)
-    private val codec = VideoEncoders.create(config.codec)
+    private val codec = MediaCodec.createEncoderByType(MIME)
     private var released = false // encoder thread only
     private var targetBitrate = config.bitrate // set in init, before any callback
 
@@ -29,7 +29,7 @@ class ScreenEncoder(
     init {
         try {
             codec.setCallback(Output(), handler)
-            val capabilities = codec.codecInfo.getCapabilitiesForType(config.codec.mime).videoCapabilities
+            val capabilities = codec.codecInfo.getCapabilitiesForType(MIME).videoCapabilities
             capabilities?.let { targetBitrate = it.bitrateRange.clamp(config.bitrate) }
             codec.configure(format(config), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             surface = codec.createInputSurface()
@@ -37,7 +37,7 @@ class ScreenEncoder(
             codec.release()
             thread.quitSafely()
             throw IllegalStateException(
-                "The ${config.codec.label} encoder refused ${config.width}x${config.height} at ${config.fps} fps",
+                "The encoder refused ${config.width}x${config.height} at ${config.fps} fps",
                 e,
             )
         }
@@ -80,7 +80,7 @@ class ScreenEncoder(
     }
 
     private fun format(config: EncoderConfig) =
-        MediaFormat.createVideoFormat(config.codec.mime, config.width, config.height).apply {
+        MediaFormat.createVideoFormat(MIME, config.width, config.height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, targetBitrate)
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
@@ -88,6 +88,7 @@ class ScreenEncoder(
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
+            setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
             // The display may refresh at 60 to 120 Hz; KEY_FRAME_RATE is only a hint for Surface input.
             setFloat(KEY_MAX_FPS_TO_ENCODER, config.fps.toFloat())
             // A still screen produces no new frames.
@@ -108,7 +109,6 @@ class ScreenEncoder(
                         width = format.getInteger(MediaFormat.KEY_WIDTH, config.width),
                         height = format.getInteger(MediaFormat.KEY_HEIGHT, config.height),
                         targetBitrate = targetBitrate,
-                        codec = config.codec,
                     ),
                 )
             } catch (e: IllegalStateException) {
@@ -140,6 +140,8 @@ class ScreenEncoder(
     }
 
     private companion object {
+        const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
+
         // MediaFormat.KEY_MAX_FPS_TO_ENCODER as a literal; codecs that do not know it ignore it.
         const val KEY_MAX_FPS_TO_ENCODER = "max-fps-to-encoder"
     }

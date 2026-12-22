@@ -4,7 +4,6 @@ import io.github.jamesonbottle.screenshare.capture.Capture
 import io.github.jamesonbottle.screenshare.capture.CaptureSink
 import io.github.jamesonbottle.screenshare.capture.CaptureSource
 import io.github.jamesonbottle.screenshare.encode.EncoderInfo
-import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import io.github.jamesonbottle.screenshare.input.InputSink
 import io.github.jamesonbottle.screenshare.net.PlainConnector
 import io.github.jamesonbottle.screenshare.net.StreamSender
@@ -137,13 +136,7 @@ class SessionController(
             if (cert == null) SessionState.WaitingForAllow
             else SessionState.ConfirmCode(PairingCode.compute(cert, hello.nonce)),
         )
-        if (!sender.awaitDecision()) {
-            // Reject carries no reason; a PC that cannot decode the codec sends it too.
-            val hint = if (hello.videoCodec == VideoCodec.H264) "" else {
-                ". If it says ${hello.videoCodec.label} is not available, choose H.264"
-            }
-            return SessionState.Error("The PC declined the connection$hint")
-        }
+        if (!sender.awaitDecision()) return SessionState.Error("The PC declined the connection")
         show(session, SessionState.Streaming(encrypted))
         val inputAllowed = encrypted && hello.input
         if (inputAllowed && current === session) input?.setFrame(hello.width, hello.height)
@@ -161,10 +154,8 @@ class SessionController(
         val ended = CompletableDeferred<String?>()
         val encoder = MutableStateFlow<EncoderInfo?>(null) // set on the encoder thread
         val capture = source.start(object : CaptureSink {
-            override fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray, keyframe: Boolean) {
-                if (sender.offerVideo(ptsUs, accessUnit, keyframe) == VideoOffer.BROKE_CHAIN) {
-                    session.capture?.requestKeyframe()
-                }
+            override fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray) {
+                if (sender.offerVideo(ptsUs, accessUnit) == VideoOffer.BROKE_CHAIN) session.capture?.requestKeyframe()
             }
 
             override fun onAudioFrame(ptsUs: Long, frame: ByteArray) = sender.offerAudio(ptsUs, frame)

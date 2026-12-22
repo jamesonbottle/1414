@@ -7,5 +7,4 @@ data class EncoderInfo(
     val width: Int,
     val height: Int,
     val targetBitrate: Int,
-    val codec: VideoCodec = VideoCodec.H264,
 )

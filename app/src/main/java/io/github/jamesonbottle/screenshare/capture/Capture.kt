@@ -13,7 +13,7 @@ interface CaptureSource {
 
 interface CaptureSink {
     // Encoder thread.
-    fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray, keyframe: Boolean)
+    fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray)
 
     // Audio encoder thread. One AAC frame with its ADTS header, or one Opus packet.
     fun onAudioFrame(ptsUs: Long, frame: ByteArray)
