@@ -4,10 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class EncoderConfigTest {
-    private fun size(width: Int, height: Int) = EncoderConfig.forDisplay(width, height).let { it.width to it.height }
+    private fun size(width: Int, height: Int, longSide: String = "") =
+        EncoderConfig.forDisplay(width, height, StreamSettings(longSide = longSide)).let { it.width to it.height }
+
+    private fun bitrate(mbps: String, fps: Int = 30) =
+        EncoderConfig.forDisplay(1080, 2400, StreamSettings(bitrateMbps = mbps, fps = fps)).bitrate
 
     @Test
-    fun scalesTheLongSideTo1920AndAlignsTo16() {
+    fun automaticSizeScalesTheLongSideTo1920AndAlignsTo16() {
         assertEquals(864 to 1920, size(1080, 2400))
         assertEquals(1920 to 864, size(2400, 1080))
         assertEquals(720 to 1280, size(720, 1280))
@@ -15,9 +19,32 @@ class EncoderConfigTest {
     }
 
     @Test
-    fun bitrateStaysInRange() {
+    fun chosenLongSideKeepsTheShapeAndStaysInRange() {
+        assertEquals(576 to 1280, size(1080, 2400, "1280"))
+        assertEquals(1280 to 576, size(2400, 1080, "1280"))
+        assertEquals(1072 to 2400, size(1080, 2400, "9999"))
+        assertEquals(144 to 320, size(1080, 2400, "100"))
+    }
+
+    @Test
+    fun automaticBitrateStaysInRange() {
         assertEquals(2_000_000, EncoderConfig.forDisplay(320, 480).bitrate)
-        assertEquals(7_464_960, EncoderConfig.forDisplay(1080, 2400).bitrate)
-        assertEquals(12_000_000, EncoderConfig.forDisplay(1920, 1920).bitrate)
+        assertEquals(7_464_960, bitrate(""))
+        assertEquals(12_000_000, bitrate("", fps = 60))
+    }
+
+    @Test
+    fun chosenBitrateAcceptsACommaAndStaysInRange() {
+        assertEquals(8_000_000, bitrate("8"))
+        assertEquals(2_500_000, bitrate("2,5"))
+        assertEquals(1_000_000, bitrate("0.1"))
+        assertEquals(50_000_000, bitrate("999"))
+        assertEquals(7_464_960, bitrate("."))
+    }
+
+    @Test
+    fun fpsComesFromTheSettings() {
+        assertEquals(30, EncoderConfig.forDisplay(1080, 2400).fps)
+        assertEquals(60, EncoderConfig.forDisplay(1080, 2400, StreamSettings(fps = 60)).fps)
     }
 }

@@ -8,18 +8,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.jamesonbottle.screenshare.R
+import io.github.jamesonbottle.screenshare.encode.EncoderConfig
+import io.github.jamesonbottle.screenshare.encode.StreamSettings
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.session.SessionState
 import io.github.jamesonbottle.screenshare.stats.VideoStats
@@ -37,6 +45,9 @@ fun MainScreen(
     onEncrypted: (Boolean) -> Unit,
     onConfirmUnencrypted: (String, Int) -> Unit,
     onCancelUnencrypted: () -> Unit,
+    settings: StreamSettings,
+    config: EncoderConfig,
+    onSettings: (StreamSettings) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -59,6 +70,7 @@ fun MainScreen(
                     Text(stringResource(R.string.encrypted_switch))
                     Switch(checked = encrypted, onCheckedChange = onEncrypted)
                 }
+                SettingsSection(settings, config, onSettings)
                 if (state is SessionState.Error) {
                     Text(state.message, color = MaterialTheme.colorScheme.error)
                 }
@@ -92,6 +104,48 @@ fun MainScreen(
             Button(onClick = onStop) { Text(stringResource(R.string.stop)) }
         }
     }
+}
+
+// Only on the idle screen, so nothing changes during a session.
+@Composable
+private fun SettingsSection(
+    settings: StreamSettings,
+    config: EncoderConfig,
+    onSettings: (StreamSettings) -> Unit,
+) {
+    OutlinedTextField(
+        value = settings.longSide,
+        onValueChange = { text -> onSettings(settings.copy(longSide = text.filter { it in '0'..'9' }.take(4))) },
+        label = { Text(stringResource(R.string.resolution_label)) },
+        placeholder = { Text(stringResource(R.string.automatic)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = settings.bitrateMbps,
+        onValueChange = { text ->
+            onSettings(settings.copy(bitrateMbps = text.filter { it in "0123456789.," }.take(5)))
+        },
+        label = { Text(stringResource(R.string.bitrate_label)) },
+        placeholder = { Text(stringResource(R.string.automatic)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    SingleChoiceSegmentedButtonRow {
+        StreamSettings.FPS_CHOICES.forEachIndexed { index, fps ->
+            SegmentedButton(
+                selected = settings.fps == fps,
+                onClick = { onSettings(settings.copy(fps = fps)) },
+                shape = SegmentedButtonDefaults.itemShape(index, StreamSettings.FPS_CHOICES.size),
+            ) { Text(stringResource(R.string.fps_choice, fps)) }
+        }
+    }
+    Text(
+        stringResource(R.string.will_send, config.width, config.height, config.fps, config.bitrate / 1e6),
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable

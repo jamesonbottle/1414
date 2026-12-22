@@ -5,9 +5,9 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 to M8 done and checked on devices (user check 2026-12-22); M10 done
-- Untested - M10 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
-- Next - check M10 on devices, then M9 custom bitrate and resolution, 30 or 60 fps
+- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9 and M10 done
+- Untested - M9 and M10 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
+- Next - check M9 and M10 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
 - [x] M2 Session - TlsConnector, StreamSender, SessionController, pairing code on screen; manual host:port for dev (CI run 50792987920)
 - [x] M3 Discovery - PcDiscovery, PC list, permission (checked on devices)
@@ -16,9 +16,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [x] M6 Input - TouchInjector rewritten 2026-12-22 (GesturePlanner); InputMessage, InputSink, InputService, routing, Allow-control switch kept; checked on devices
 - [x] M7 Encryption toggle - TXT `tls`, PlainConnector, ConfirmUnencrypted screen, Encrypted switch written; code review 2026-12-22 found no defect; checked on devices; superseded by M10
 - [x] M8 Video stats - written 2026-12-22 (VideoStats, SenderCounters, EncoderInfo, stats lines while streaming); checked on devices; PC side is 1313 M8
-- [ ] M9 Custom bitrate and resolution, 30 or 60 fps - not started; plan: the user enters a custom bitrate and resolution instead of the size-derived 2-12 Mbit/s and size (EncoderConfig), and picks 30 or 60 fps (no other rates); the stats lines confirm the result; PC side is 1313 M9
-  - Decide first - which side owns the controls (phone, PC or both), whether they change mid-stream or only before a session, whether they persist
-  - Platform check first (phone) - MediaCodecInfo.VideoCapabilities for supported sizes, 60 fps and bitrate ranges; MediaCodec.PARAMETER_KEY_VIDEO_BITRATE for a live bitrate change; whether max-fps-to-encoder can change without a new encoder; size alignment (EncoderConfig uses multiples of 16)
+- [x] M9 Custom bitrate and resolution, 30 or 60 fps - phone only, fixed for a session, saved (StreamSettings, SettingsStore, EncoderConfig); not checked on devices; PC side is 1313 M9
 - [x] M10 Phone owns encryption, control only on the PC, manual address removed - Encryption switch applies to the tapped PC; Allow-control switch replaced by accessibility service status; not checked on devices; PC side is 1313 M10
 
 ## Rules
@@ -75,6 +73,10 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - Input coordinates - normalized u16 over the video frame - pixel coordinates (would tie the PC to phone resolution)
 - Service handle - `InputService.instance` set in onServiceConnected, cleared in onUnbind (system creates the service, the app cannot) - bound service or broadcast
 - Encryption mode - owned by the phone: one Encryption switch, on at app start, not persisted; PC detects it from the first byte - PC-side switch advertised as TXT `tls`
+- Stream settings - SharedPreferences - DataStore (new dependency for three values)
+- Resolution choice - long side in pixels, display shape kept, never scaled up - free width x height (black bars, PC taps land wrong)
+- Session settings - on the phone, before a session only - PC-side or mid-stream controls (protocol change)
+- Encoder limits - bitrate clamped to VideoCapabilities.bitrateRange; an unsupported size or rate fails at configure with a message - blocking on areSizeAndRateSupported up front
 - Plaintext link - plain java.net.Socket in PlainConnector - TLS NULL cipher suite (TLS 1.3 has none)
 - Downgrade guard - plaintext only with the switch off, and only after the ConfirmUnencrypted screen - silent fallback
 - Plaintext limits - no pairing code, Hello `input` always false - none
@@ -125,7 +127,9 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - capture/ScreenMirror.kt - MediaProjection → VirtualDisplay → ScreenEncoder, built whole or not at all; projection onStop ends the session
 - capture/CaptureNotification.kt - notification channel and ongoing notification with Stop action
 - encode/EncoderInfo.kt - name, hardware flag, size and target bitrate of the running encoder
-- encode/EncoderConfig.kt - size (long side 1920 at most, multiples of 16), 30 fps, bitrate 2-12 Mbit/s
+- encode/StreamSettings.kt - resolution, bitrate and fps (30 or 60) as the user typed them; empty = automatic
+- encode/SettingsStore.kt - StreamSettings in SharedPreferences
+- encode/EncoderConfig.kt - settings and display size → size (display shape, multiples of 16; automatic long side 1920 at most), fps, bitrate (1-50 Mbit/s, automatic 2-12)
 - encode/ScreenEncoder.kt - MediaCodec H.264: input Surface, async callback, CBR, no B-frames, IDR every 1 s, frame rate capped with max-fps-to-encoder, repeats still frames; all codec calls on its own thread; requestKeyframe; reports EncoderInfo on output format change
 - encode/AccessUnits.kt - encoder output → access units: SPS and PPS before every IDR, pts from zero
 - net/PcDiscovery.kt - NsdManager discoverServices for `_screenshare._tcp` plus registerServiceInfoCallback; Flow of the current FoundPc list
@@ -142,8 +146,8 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/InputMessage.kt - sealed Pointer, Scroll, Nav; decode from frame payload (u16 and i16 big-endian); rejects wrong length
 - protocol/PairingCode.kt - 6-digit code from certSha256 + nonce; must match the PROTOCOL.md test vector
 - ui/MainActivity.kt - single Activity; sets Compose content; hosts permission and consent launchers; re-checks whether InputService runs on every resume; opens Accessibility settings
-- ui/MainViewModel.kt - exposes SessionState and the found PCs (discovery runs only after permission and while the screen is visible); start and stop; Encryption switch state (on at app start, not persisted)
-- ui/MainScreen.kt - PC list, Encryption switch, Stop, pairing code, status, accessibility service on/off and a button to Accessibility settings while off; unencrypted confirm screen, warning and video stats while streaming
+- ui/MainViewModel.kt - stream settings (loaded and saved), SessionState and the found PCs (discovery runs only after permission and while the screen is visible); start and stop; Encryption switch state (on at app start, not persisted)
+- ui/MainScreen.kt - PC list, Encryption switch, resolution, bitrate and fps controls with the resulting values, Stop, pairing code, status, accessibility service on/off and a button to Accessibility settings while off; unencrypted confirm screen, warning and video stats while streaming
 - ui/Permissions.kt - runtime request for ACCESS_LOCAL_NETWORK (API 37+ only), asked at launch and on tapping a PC
 - ui/theme/Theme.kt - Material3 theme with dynamic color
 
@@ -155,7 +159,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 - protocol/InputMessageTest.kt - decode each type, extreme coordinates, signed dy, wrong length, unknown action (TouchInjector is untested: it needs a device)
 - stats/VideoStatsTest.kt - rates, totals, zero interval
 - net/StreamSenderTest.kt - counters, drop-until-IDR, write failure, silence after Bye, Accept or Reject, control frames decoded, unexpected frames and bad control payloads
-- encode/EncoderConfigTest.kt - scaling, alignment, bitrate limits
+- encode/EncoderConfigTest.kt - scaling, alignment, chosen and automatic size and bitrate, fps
 - input/GesturePlannerTest.kt - one step at a time, double tap, scroll accumulation, release, cancel
 - encode/AccessUnitsTest.kt - parameter sets, timestamps, empty output
 

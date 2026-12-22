@@ -21,18 +21,24 @@ class ScreenEncoder(
     private val units = AccessUnits(onAccessUnit)
     private val codec = MediaCodec.createEncoderByType(MIME)
     private var released = false // encoder thread only
+    private var targetBitrate = config.bitrate // set in init, before any callback
 
     val surface: Surface
 
     init {
         try {
             codec.setCallback(Output(), handler)
+            val capabilities = codec.codecInfo.getCapabilitiesForType(MIME).videoCapabilities
+            capabilities?.let { targetBitrate = it.bitrateRange.clamp(config.bitrate) }
             codec.configure(format(config), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             surface = codec.createInputSurface()
         } catch (e: Exception) {
             codec.release()
             thread.quitSafely()
-            throw e
+            throw IllegalStateException(
+                "The encoder refused ${config.width}x${config.height} at ${config.fps} fps",
+                e,
+            )
         }
     }
 
@@ -75,7 +81,7 @@ class ScreenEncoder(
     private fun format(config: EncoderConfig) =
         MediaFormat.createVideoFormat(MIME, config.width, config.height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, config.bitrate)
+            setInteger(MediaFormat.KEY_BIT_RATE, targetBitrate)
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
             setInteger(MediaFormat.KEY_FRAME_RATE, config.fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
@@ -101,7 +107,7 @@ class ScreenEncoder(
                         hardware = info.isHardwareAccelerated,
                         width = format.getInteger(MediaFormat.KEY_WIDTH, config.width),
                         height = format.getInteger(MediaFormat.KEY_HEIGHT, config.height),
-                        targetBitrate = config.bitrate,
+                        targetBitrate = targetBitrate,
                     ),
                 )
             } catch (e: IllegalStateException) {

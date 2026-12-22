@@ -3,9 +3,14 @@ package io.github.jamesonbottle.screenshare.ui
 import android.app.Application
 import android.content.Intent
 import android.net.nsd.NsdManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.jamesonbottle.screenshare.App
+import io.github.jamesonbottle.screenshare.encode.SettingsStore
+import io.github.jamesonbottle.screenshare.encode.StreamSettings
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.net.PcDiscovery
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,6 +31,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val discoveryAllowed = MutableStateFlow(false)
 
+    private val store = SettingsStore(application)
+
+    // Resolution, bitrate and fps: saved on every change, read when a session starts.
+    var settings by mutableStateOf(store.load())
+        private set
+
+    fun change(new: StreamSettings) {
+        settings = new
+        store.save(new)
+    }
+
     val state = controller.state
     val stats = controller.stats
 
@@ -43,7 +59,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val encrypted = MutableStateFlow(true)
 
     fun start(host: String, port: Int, encrypted: Boolean, resultCode: Int, data: Intent) {
-        val source = app.screenSource(resultCode, data, allowInput = encrypted) // no PC control without TLS
+        val source = app.screenSource(resultCode, data, allowInput = encrypted, settings) // no PC control without TLS
         controller.start(host, port, source, encrypted)
     }
 

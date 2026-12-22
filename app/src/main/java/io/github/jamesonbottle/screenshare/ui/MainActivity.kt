@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jamesonbottle.screenshare.capture.rememberProjectionConsent
+import io.github.jamesonbottle.screenshare.encode.EncoderConfig
 import io.github.jamesonbottle.screenshare.input.InputService
 import io.github.jamesonbottle.screenshare.ui.theme.ScreenShareTheme
 
@@ -44,7 +45,11 @@ class MainActivity : ComponentActivity() {
                         askCapture(host, port, tls)
                     }
                 }
+                val bounds = windowManager.maximumWindowMetrics.bounds
                 MainScreen(
+                    settings = viewModel.settings,
+                    config = EncoderConfig.forDisplay(bounds.width(), bounds.height(), viewModel.settings),
+                    onSettings = viewModel::change,
                     state = state,
                     stats = stats,
                     pcs = pcs,
