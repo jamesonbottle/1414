@@ -46,7 +46,6 @@ class StreamSender(
 
     suspend fun sendHello(hello: HelloMessage): Unit = withContext(io) {
         write(FrameType.HELLO, hello.toJson())
-        Unit
     }
 
     // true = Accept; false = Reject or Bye.
@@ -101,7 +100,6 @@ class StreamSender(
     // Nothing is written after Bye.
     suspend fun sayBye(): Unit = withContext(io) {
         write(FrameType.BYE)
-        Unit
     }
 
     // true = ended by Bye, false = the PC closed.

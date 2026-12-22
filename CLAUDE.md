@@ -160,7 +160,7 @@ Control (PC → phone): SSLSocket → StreamSender → InputMessage → SessionC
 
 ## Gotchas
 
-- Frame rate - KEY_FRAME_RATE is only a hint for Surface input; without max-fps-to-encoder the encoder takes every display frame, the PC queue overflows and video drops to a few blocky fps; the PC stats line (1313) shows `in` fps
+- Frame rate - KEY_FRAME_RATE is only a hint for Surface input; without max-fps-to-encoder the encoder takes every display frame, the PC queue overflows and video drops to a few blocky fps; the PC stats panel (1313) shows `in` fps
 
 - Projection token - single-use on Android 14+: new consent per session; one createVirtualDisplay per projection; Callback must be registered first
 - Service start - happens at Accept; if the app is in the background then, Android may refuse it and the session ends with an error
