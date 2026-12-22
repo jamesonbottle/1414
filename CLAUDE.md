@@ -5,7 +5,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9 and M10 done
+- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9 and M10 done; M12 (audio) and M13 (keyboard) planned only
 - Untested - M9 and M10 on devices; no Android SDK in the authoring sandbox, CI is the only Android build
 - Next - check M9 and M10 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
@@ -18,6 +18,13 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [x] M8 Video stats - written 2026-12-22 (VideoStats, SenderCounters, EncoderInfo, stats lines while streaming); checked on devices; PC side is 1313 M8
 - [x] M9 Custom bitrate and resolution, 30 or 60 fps - phone only, fixed for a session, saved (StreamSettings, SettingsStore, EncoderConfig); not checked on devices; PC side is 1313 M9
 - [x] M10 Phone owns encryption, control only on the PC, manual address removed - Encryption switch applies to the tapped PC; Allow-control switch replaced by accessibility service status; not checked on devices; PC side is 1313 M10
+- M11 - PC only (1313: window takes the video's shape)
+- [ ] M12 Audio (plan only) - AAC-LC with a custom bitrate field, 64-320 kbps, saved with the stream settings; audio in sync with video
+  - Capture - AudioPlaybackCapture on the session's MediaProjection; needs RECORD_AUDIO; apps that forbid capture stay silent
+  - Encode - MediaCodec AAC encoder; ptsUs on the same clock and zero as video (AccessUnits currently zeroes video on its own)
+  - Send - audio frame types from the reserved 10-1F (PROTOCOL.md in both repos); audio must not wait behind queued video; PC side is 1313 M12
+- [ ] M13 Keyboard input from the PC (plan only) - text and editing keys into the focused field
+  - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 
 ## Rules
 
