@@ -1,11 +1,12 @@
 package io.github.jamesonbottle.screenshare.encode
 
-// Turns raw encoder output into what the PC needs: the parameter sets (SPS and PPS; with H.265 also VPS) in-band before every keyframe,
-// timestamps counted from originUs, the zero the audio stream shares. Not thread-safe; the encoder thread owns it.
+// Turns raw encoder output into what the PC needs: the codec's parameter sets (its config buffer: SPS and
+// PPS, with H.265 also VPS) in front of every keyframe, and timestamps counted from originUs, the zero the
+// audio stream shares. Never looks inside the video, so it is the same for every codec.
+// Not thread-safe; the encoder thread owns it.
 class AccessUnits(
     private val originUs: Long,
-    private val codec: VideoCodec = VideoCodec.H264,
-    private val deliver: (ptsUs: Long, accessUnit: ByteArray) -> Unit,
+    private val deliver: (ptsUs: Long, accessUnit: ByteArray, keyframe: Boolean) -> Unit,
 ) {
     private var parameterSets = ByteArray(0)
 
@@ -15,8 +16,7 @@ class AccessUnits(
             return
         }
         if (data.isEmpty()) return
-        // Some encoders ignore KEY_PREPEND_HEADER_TO_SYNC_FRAMES.
-        val unit = if (keyframe && !NalUnits.hasParameterSets(data, codec)) parameterSets + data else data
-        deliver(maxOf(0, ptsUs - originUs), unit)
+        // A keyframe that already carries them gets a second copy, which decoders accept.
+        deliver(maxOf(0, ptsUs - originUs), if (keyframe) parameterSets + data else data, keyframe)
     }
 }

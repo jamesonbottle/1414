@@ -6,14 +6,18 @@ import org.junit.Test
 
 class AccessUnitsTest {
     private val sent = mutableListOf<Pair<Long, ByteArray>>()
-    private val units = AccessUnits(originUs = 1_000) { pts, data -> sent += pts to data }
+    private val keyframes = mutableListOf<Boolean>()
+    private val units = AccessUnits(originUs = 1_000) { pts, data, keyframe ->
+        sent += pts to data
+        keyframes += keyframe
+    }
 
     private val sps = byteArrayOf(0, 0, 0, 1, 0x67, 1)
     private val idr = byteArrayOf(0, 0, 0, 1, 0x65, 2)
     private val delta = byteArrayOf(0, 0, 0, 1, 0x41, 3)
 
     @Test
-    fun parameterSetsArePrependedToABareKeyframe() {
+    fun parameterSetsArePrependedToEveryKeyframe() {
         units.add(sps, 0, codecConfig = true, keyframe = false)
         units.add(idr, 500, codecConfig = false, keyframe = true)
 
@@ -22,11 +26,15 @@ class AccessUnitsTest {
     }
 
     @Test
-    fun keyframeThatHasParameterSetsIsLeftAlone() {
+    fun deltaFramesPassUntouchedAndAreNotKeyframes() {
         units.add(sps, 0, codecConfig = true, keyframe = false)
-        units.add(sps + idr, 500, codecConfig = false, keyframe = true)
+        units.add(idr, 500, codecConfig = false, keyframe = true)
+        units.add(delta, 600, codecConfig = false, keyframe = false)
+        units.add(idr, 700, codecConfig = false, keyframe = true)
 
-        assertArrayEquals(sps + idr, sent[0].second)
+        assertArrayEquals(delta, sent[1].second)
+        assertArrayEquals(sps + idr, sent[2].second)
+        assertEquals(listOf(true, false, true), keyframes)
     }
 
     @Test

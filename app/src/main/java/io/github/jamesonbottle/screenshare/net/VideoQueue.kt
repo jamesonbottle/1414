@@ -1,7 +1,5 @@
 package io.github.jamesonbottle.screenshare.net
 
-import io.github.jamesonbottle.screenshare.encode.NalUnits
-import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import java.nio.ByteBuffer
@@ -15,11 +13,11 @@ enum class VideoOffer {
     BROKE_CHAIN,
 }
 
-// Video frame payloads waiting to be written. Starts at an IDR; after a drop everything is discarded
-// until the next IDR, so the PC never gets a broken chain.
-class VideoQueue(capacity: Int, private val codec: VideoCodec = VideoCodec.H264) {
+// Video frame payloads waiting to be written. Starts at a keyframe; after a drop everything is discarded
+// until the next keyframe, so the PC never gets a broken chain.
+class VideoQueue(capacity: Int) {
     private val channel = Channel<ByteArray>(capacity)
-    private var waitingForIdr = true
+    private var waitingForKeyframe = true
     private var reported = false
 
     val payloads: ReceiveChannel<ByteArray> get() = channel
@@ -36,17 +34,17 @@ class VideoQueue(capacity: Int, private val codec: VideoCodec = VideoCodec.H264)
 
     // Never blocks.
     @Synchronized
-    fun offer(ptsUs: Long, accessUnit: ByteArray): VideoOffer {
-        if (!waitingForIdr || NalUnits.hasKeyframe(accessUnit, codec)) {
+    fun offer(ptsUs: Long, accessUnit: ByteArray, keyframe: Boolean): VideoOffer {
+        if (!waitingForKeyframe || keyframe) {
             val payload = ByteBuffer.allocate(8 + accessUnit.size).putLong(ptsUs).put(accessUnit).array()
             waiting.incrementAndGet() // before the writer can take it
             if (channel.trySend(payload).isSuccess) {
-                waitingForIdr = false
+                waitingForKeyframe = false
                 reported = false
                 return VideoOffer.QUEUED
             }
             waiting.decrementAndGet()
-            waitingForIdr = true
+            waitingForKeyframe = true
         }
         if (reported) return VideoOffer.DROPPED
         reported = true

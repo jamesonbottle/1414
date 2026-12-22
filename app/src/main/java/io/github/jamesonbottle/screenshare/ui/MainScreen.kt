@@ -58,7 +58,7 @@ fun MainScreen(
     settings: StreamSettings,
     config: EncoderConfig,
     onSettings: (StreamSettings) -> Unit,
-    hevcAvailable: Boolean,
+    videoCodecs: List<VideoCodec>,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -81,7 +81,7 @@ fun MainScreen(
                     Text(stringResource(R.string.encrypted_switch))
                     Switch(checked = encrypted, onCheckedChange = onEncrypted)
                 }
-                SettingsSection(settings, config, onSettings, hevcAvailable)
+                SettingsSection(settings, config, onSettings, videoCodecs)
                 if (state is SessionState.Error) {
                     Text(state.message, color = MaterialTheme.colorScheme.error)
                 }
@@ -123,10 +123,11 @@ private fun SettingsSection(
     settings: StreamSettings,
     config: EncoderConfig,
     onSettings: (StreamSettings) -> Unit,
-    hevcAvailable: Boolean,
+    videoCodecs: List<VideoCodec>,
 ) {
-    if (hevcAvailable) {
-        CodecMenu(R.string.video_codec_choice, VideoCodec.entries, settings.videoCodec, VideoCodec::label) {
+    // Nothing to choose on a phone without an H.265 encoder.
+    if (videoCodecs.size > 1) {
+        ChoiceMenu(R.string.video_codec_choice, videoCodecs, settings.videoCodec, VideoCodec::label) {
             onSettings(settings.copy(videoCodec = it))
         }
     }
@@ -149,7 +150,7 @@ private fun SettingsSection(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth(),
     )
-    CodecMenu(R.string.audio_codec_choice, AudioCodec.entries, settings.audioCodec, AudioCodec::label) {
+    ChoiceMenu(R.string.audio_codec_choice, AudioCodec.entries, settings.audioCodec, AudioCodec::label) {
         onSettings(settings.copy(audioCodec = it))
     }
     OutlinedTextField(
@@ -188,18 +189,18 @@ private fun SettingsSection(
 }
 
 @Composable
-private fun <T> CodecMenu(title: Int, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+private fun <T> ChoiceMenu(title: Int, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(title, label(selected)))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { codec ->
+            options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(label(codec)) },
+                    text = { Text(label(option)) },
                     onClick = {
-                        onSelect(codec)
+                        onSelect(option)
                         open = false
                     },
                 )

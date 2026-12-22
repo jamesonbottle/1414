@@ -3,10 +3,16 @@ package io.github.jamesonbottle.screenshare.encode
 import kotlin.math.roundToInt
 
 // Fixed for the whole session; the same size and fps go into Hello.
-data class EncoderConfig(val width: Int, val height: Int, val fps: Int, val bitrate: Int, val codec: VideoCodec = VideoCodec.H264) {
+data class EncoderConfig(
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    val bitrate: Int,
+    val codec: VideoCodec = VideoCodec.H264,
+) {
     companion object {
         private const val AUTO_LONG_SIDE = 1920
-        private const val AUTO_ALIGNMENT = 16 // accepted by every hardware H.264 encoder
+        private const val AUTO_ALIGNMENT = 16 // accepted by every hardware encoder
         private const val MIN_SIDE = 144
         private const val MAX_SIDE = 4096
         private const val BITS_PER_PIXEL = 0.15

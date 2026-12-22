@@ -37,10 +37,10 @@ class StreamSenderTest {
     @Test
     fun dropsEverythingBeforeTheFirstIdr() {
         val sender = sender()
-        assertEquals(VideoOffer.BROKE_CHAIN, sender.offerVideo(0, delta))
-        assertEquals(VideoOffer.DROPPED, sender.offerVideo(1, delta))
-        assertEquals(VideoOffer.QUEUED, sender.offerVideo(2, idr))
-        assertEquals(VideoOffer.QUEUED, sender.offerVideo(3, delta))
+        assertEquals(VideoOffer.BROKE_CHAIN, sender.offerVideo(0, delta, keyframe = false))
+        assertEquals(VideoOffer.DROPPED, sender.offerVideo(1, delta, keyframe = false))
+        assertEquals(VideoOffer.QUEUED, sender.offerVideo(2, idr, keyframe = true))
+        assertEquals(VideoOffer.QUEUED, sender.offerVideo(3, delta, keyframe = false))
     }
 
     @Test
@@ -50,8 +50,8 @@ class StreamSenderTest {
         val sender = StreamSender(
             ByteArrayInputStream(frames(FrameType.REQUEST_KEYFRAME, FrameType.BYE)), out, Dispatchers.Unconfined, 1,
         )
-        assertEquals(VideoOffer.QUEUED, sender.offerVideo(7, idr))
-        assertEquals(VideoOffer.BROKE_CHAIN, sender.offerVideo(8, delta))
+        assertEquals(VideoOffer.QUEUED, sender.offerVideo(7, idr, keyframe = true))
+        assertEquals(VideoOffer.BROKE_CHAIN, sender.offerVideo(8, delta, keyframe = false))
 
         var keyframeRequests = 0
         sender.run(onKeyframeRequest = { keyframeRequests++ }) // drains the queue
@@ -60,15 +60,15 @@ class StreamSenderTest {
         assertEquals(FrameType.VIDEO, sent.type)
         assertArrayEquals(byteArrayOf(0, 0, 0, 0, 0, 0, 0, 7) + idr, sent.payload)
 
-        assertEquals("room again, but the chain is broken", VideoOffer.DROPPED, sender.offerVideo(9, delta))
-        assertEquals(VideoOffer.QUEUED, sender.offerVideo(10, idr))
+        assertEquals("room again, but the chain is broken", VideoOffer.DROPPED, sender.offerVideo(9, delta, keyframe = false))
+        assertEquals(VideoOffer.QUEUED, sender.offerVideo(10, idr, keyframe = true))
     }
 
     @Test
     fun countsOffersDropsSendsAndKeyframeRequests() = runBlocking {
         val sender = sender(frames(FrameType.REQUEST_KEYFRAME, FrameType.BYE), capacity = 1)
-        sender.offerVideo(0, idr)
-        sender.offerVideo(1, delta) // full
+        sender.offerVideo(0, idr, keyframe = true)
+        sender.offerVideo(1, delta, keyframe = false) // full
         assertEquals(SenderCounters(offered = 2, dropped = 1, queued = 1), sender.counters())
 
         sender.run(onKeyframeRequest = {}) // drains the queue
@@ -91,7 +91,7 @@ class StreamSenderTest {
             override fun write(b: Int): Unit = throw IOException("broken")
         }
         val sender = StreamSender(input, output, Dispatchers.Unconfined)
-        sender.offerVideo(0, idr)
+        sender.offerVideo(0, idr, keyframe = true)
 
         val error = assertThrows(IOException::class.java) { runBlocking { sender.run(onKeyframeRequest = {}) } }
         assertEquals("broken", error.message)
@@ -102,7 +102,7 @@ class StreamSenderTest {
     fun queuedAudioGoesOutBeforeQueuedVideo() = runBlocking {
         val out = ByteArrayOutputStream()
         val sender = StreamSender(ByteArrayInputStream(frames(FrameType.BYE)), out, Dispatchers.Unconfined)
-        sender.offerVideo(1, idr)
+        sender.offerVideo(1, idr, keyframe = true)
         sender.offerAudio(2, byteArrayOf(9))
         sender.run(onKeyframeRequest = {})
 
@@ -118,7 +118,7 @@ class StreamSenderTest {
         val out = ByteArrayOutputStream()
         val sender = StreamSender(ByteArrayInputStream(frames(FrameType.BYE)), out, Dispatchers.Unconfined)
         sender.sayBye()
-        sender.offerVideo(0, idr)
+        sender.offerVideo(0, idr, keyframe = true)
         sender.run(onKeyframeRequest = {})
 
         assertArrayEquals(frames(FrameType.BYE), out.toByteArray())

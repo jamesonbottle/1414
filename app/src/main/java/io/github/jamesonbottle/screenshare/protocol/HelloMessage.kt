@@ -88,16 +88,15 @@ class HelloMessage(
                     input = input,
                     nonce = parseNonce(root.string("nonce")),
                     audio = if (root.has("audio")) parseAudio(root.opt("audio")) else null,
-                    videoCodec = if (root.has("videoCodec")) {
-                        requireNotNull(VideoCodec.fromWireName(root.string("videoCodec"))) { "unsupported video codec" }
-                    } else {
-                        VideoCodec.H264
-                    },
+                    videoCodec = if (root.has("videoCodec")) parseVideoCodec(root) else VideoCodec.H264,
                 )
             } catch (e: JSONException) {
                 throw IllegalArgumentException("Hello is not valid JSON", e)
             }
         }
+
+        private fun parseVideoCodec(root: JSONObject): VideoCodec =
+            requireNotNull(VideoCodec.fromWireName(root.string("videoCodec"))) { "unsupported video codec" }
 
         // The phone only ever sends 48 kHz stereo, so nothing else is a Hello it could have written.
         private fun parseAudio(value: Any?): AudioConfig {

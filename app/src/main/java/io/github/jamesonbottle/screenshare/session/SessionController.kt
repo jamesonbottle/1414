@@ -127,8 +127,8 @@ class SessionController(
                 PlainConnector.connect(session.socket, host, port)
             }
         }
+        val sender = StreamSender(socket.getInputStream(), socket.getOutputStream(), io)
         val hello = source.hello()
-        val sender = StreamSender(socket.getInputStream(), socket.getOutputStream(), io, codec = hello.videoCodec)
         sender.sendHello(hello)
         session.sender = sender
         val cert = certSha256
@@ -138,11 +138,9 @@ class SessionController(
             else SessionState.ConfirmCode(PairingCode.compute(cert, hello.nonce)),
         )
         if (!sender.awaitDecision()) {
-            // Reject carries no reason; a PC without an H.265 decoder sends it too.
-            val hint = if (hello.videoCodec == VideoCodec.H265) {
-                ". If it says H.265 is not available, choose H.264"
-            } else {
-                ""
+            // Reject carries no reason; a PC that cannot decode the codec sends it too.
+            val hint = if (hello.videoCodec == VideoCodec.H264) "" else {
+                ". If it says ${hello.videoCodec.label} is not available, choose H.264"
             }
             return SessionState.Error("The PC declined the connection$hint")
         }
@@ -163,8 +161,10 @@ class SessionController(
         val ended = CompletableDeferred<String?>()
         val encoder = MutableStateFlow<EncoderInfo?>(null) // set on the encoder thread
         val capture = source.start(object : CaptureSink {
-            override fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray) {
-                if (sender.offerVideo(ptsUs, accessUnit) == VideoOffer.BROKE_CHAIN) session.capture?.requestKeyframe()
+            override fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray, keyframe: Boolean) {
+                if (sender.offerVideo(ptsUs, accessUnit, keyframe) == VideoOffer.BROKE_CHAIN) {
+                    session.capture?.requestKeyframe()
+                }
             }
 
             override fun onAudioFrame(ptsUs: Long, frame: ByteArray) = sender.offerAudio(ptsUs, frame)

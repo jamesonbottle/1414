@@ -53,6 +53,20 @@ class HelloMessageTest {
     }
 
     @Test
+    fun videoCodecIsH264WhenAbsentAndRoundTripsH265() {
+        assertEquals(VideoCodec.H264, HelloMessage.parse(withField("videoCodec", null)).videoCodec)
+
+        val hello = HelloMessage("P", 288, 640, 30, false, nonceBytes, videoCodec = VideoCodec.H265)
+
+        assertEquals(VideoCodec.H265, HelloMessage.parse(hello.toJson()).videoCodec)
+    }
+
+    @Test
+    fun unknownVideoCodecIsRejected() {
+        for (value in listOf("\"vp9\"", "1", "null")) assertRejected(withField("videoCodec", value), value)
+    }
+
+    @Test
     fun serializeThenParseRoundTrips() {
         val highBytes = ByteArray(16) { (it * 17).toByte() } // 00 11 22 ... ee ff, sign bit set in the upper half
         val original = HelloMessage("Galaxy S25", 2340, 1080, 60, true, highBytes)
@@ -173,15 +187,6 @@ class HelloMessageTest {
 
         assertEquals(16, first.nonce.size)
         assertFalse(first.nonce.contentEquals(second.nonce))
-    }
-
-    @Test
-    fun videoCodecIsH264UnlessNamed() {
-        val plain = HelloMessage("P", 288, 640, 30, false, nonceBytes)
-        assertEquals(VideoCodec.H264, HelloMessage.parse(plain.toJson()).videoCodec)
-
-        val hevc = HelloMessage("P", 288, 640, 30, false, nonceBytes, videoCodec = VideoCodec.H265)
-        assertEquals(VideoCodec.H265, HelloMessage.parse(hevc.toJson()).videoCodec)
     }
 
     @Test

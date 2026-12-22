@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
                     settings = viewModel.settings,
                     config = EncoderConfig.forDisplay(bounds.width(), bounds.height(), viewModel.settings),
                     onSettings = viewModel::change,
-                    hevcAvailable = viewModel.hevcAvailable,
+                    videoCodecs = viewModel.videoCodecs,
                     state = state,
                     stats = stats,
                     pcs = pcs,

@@ -13,18 +13,14 @@ import android.view.Surface
 class ScreenEncoder(
     private val config: EncoderConfig,
     originUs: Long,
-    onAccessUnit: (ptsUs: Long, accessUnit: ByteArray) -> Unit,
+    onAccessUnit: (ptsUs: Long, accessUnit: ByteArray, keyframe: Boolean) -> Unit,
     private val onError: (String) -> Unit,
     private val onInfo: (EncoderInfo) -> Unit,
 ) {
     private val thread = HandlerThread("ScreenEncoder").apply { start() }
     private val handler = Handler(thread.looper)
-    private val units = AccessUnits(originUs, config.codec, onAccessUnit)
-    // H.265 is taken by name, so it is the hardware encoder the menu was offered for.
-    private val codec = when (config.codec) {
-        VideoCodec.H264 -> MediaCodec.createEncoderByType(config.codec.mime)
-        VideoCodec.H265 -> MediaCodec.createByCodecName(checkNotNull(HevcEncoder.name) { "No H.265 encoder" })
-    }
+    private val units = AccessUnits(originUs, onAccessUnit)
+    private val codec = VideoEncoders.create(config.codec)
     private var released = false // encoder thread only
     private var targetBitrate = config.bitrate // set in init, before any callback
 
@@ -92,7 +88,6 @@ class ScreenEncoder(
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
-            setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
             // The display may refresh at 60 to 120 Hz; KEY_FRAME_RATE is only a hint for Surface input.
             setFloat(KEY_MAX_FPS_TO_ENCODER, config.fps.toFloat())
             // A still screen produces no new frames.

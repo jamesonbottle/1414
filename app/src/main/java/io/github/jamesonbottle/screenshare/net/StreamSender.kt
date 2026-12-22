@@ -1,6 +1,5 @@
 package io.github.jamesonbottle.screenshare.net
 
-import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import io.github.jamesonbottle.screenshare.protocol.FrameCodec
 import io.github.jamesonbottle.screenshare.protocol.FrameType
 import io.github.jamesonbottle.screenshare.protocol.HelloMessage
@@ -33,12 +32,11 @@ class StreamSender(
     output: OutputStream,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     capacity: Int = 30,
-    codec: VideoCodec = VideoCodec.H264,
 ) {
     private val input = DataInputStream(input)
     private val output = DataOutputStream(output)
     private val writeLock = Any()
-    private val video = VideoQueue(capacity, codec)
+    private val video = VideoQueue(capacity)
     private val audio = Channel<ByteArray>(AUDIO_CAPACITY, BufferOverflow.DROP_OLDEST)
     private var byeSent = false // guarded by writeLock
     private val offered = AtomicLong()
@@ -104,9 +102,9 @@ class StreamSender(
     }
 
     // Never blocks. Any thread.
-    fun offerVideo(ptsUs: Long, accessUnit: ByteArray): VideoOffer {
+    fun offerVideo(ptsUs: Long, accessUnit: ByteArray, keyframe: Boolean): VideoOffer {
         offered.incrementAndGet()
-        val result = video.offer(ptsUs, accessUnit)
+        val result = video.offer(ptsUs, accessUnit, keyframe)
         if (result != VideoOffer.QUEUED) dropped.incrementAndGet()
         return result
     }
