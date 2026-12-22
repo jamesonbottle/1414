@@ -26,7 +26,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [ ] M13 Keyboard input from the PC (plan only) - text and editing keys into the focused field
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 - [ ] M14 Constant frame rate and constant bitrate switches (plan only) - Android only, saved with the stream settings, fixed for a session
-  - Bitrate - on: BITRATE_MODE_CBR (what ScreenEncoder always uses now); off: BITRATE_MODE_VBR
+  - Bitrate - on: the chosen bitrate even on a still screen; BITRATE_MODE_CBR (set now) still drops there, so steady frames plus padding (H.264 filler data) may be needed; off: rate follows the picture
   - Frame rate - on: the chosen 30 or 60 fps even on a still screen; off: frames only when the screen changes
   - Check - KEY_REPEAT_PREVIOUS_FRAME_AFTER alone may not hold a steady rate on a still screen; a timed GL stage before the encoder may be needed; verify on device
 
