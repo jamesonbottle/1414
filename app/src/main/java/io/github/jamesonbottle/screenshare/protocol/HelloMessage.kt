@@ -2,6 +2,7 @@ package io.github.jamesonbottle.screenshare.protocol
 
 import io.github.jamesonbottle.screenshare.encode.AudioCodec
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import org.json.JSONException
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -15,6 +16,7 @@ class HelloMessage(
     val input: Boolean,
     val nonce: ByteArray,
     val audio: AudioConfig? = null, // null = the session has no audio
+    val videoCodec: VideoCodec = VideoCodec.H264,
 ) {
     init {
         require(name.isNotBlank() && name.length <= MAX_NAME_LENGTH && name.none { it.isISOControl() }) {
@@ -37,6 +39,8 @@ class HelloMessage(
         .put("input", input)
         .put("nonce", nonce.joinToString("") { "%02x".format(it) })
         .apply {
+            // Absent = H.264.
+            if (videoCodec != VideoCodec.H264) put("videoCodec", videoCodec.wireName)
             audio?.let {
                 put(
                     "audio",
@@ -61,9 +65,10 @@ class HelloMessage(
             fps: Int,
             input: Boolean,
             audio: AudioConfig? = null,
+            videoCodec: VideoCodec = VideoCodec.H264,
         ): HelloMessage {
             val nonce = ByteArray(NONCE_SIZE).also { SecureRandom().nextBytes(it) }
-            return HelloMessage(name, width, height, fps, input, nonce, audio)
+            return HelloMessage(name, width, height, fps, input, nonce, audio, videoCodec)
         }
 
         fun parse(utf8Json: ByteArray): HelloMessage {
@@ -83,11 +88,15 @@ class HelloMessage(
                     input = input,
                     nonce = parseNonce(root.string("nonce")),
                     audio = if (root.has("audio")) parseAudio(root.opt("audio")) else null,
+                    videoCodec = if (root.has("videoCodec")) parseVideoCodec(root) else VideoCodec.H264,
                 )
             } catch (e: JSONException) {
                 throw IllegalArgumentException("Hello is not valid JSON", e)
             }
         }
+
+        private fun parseVideoCodec(root: JSONObject): VideoCodec =
+            requireNotNull(VideoCodec.fromWireName(root.string("videoCodec"))) { "unsupported video codec" }
 
         // The phone only ever sends 48 kHz stereo, so nothing else is a Hello it could have written.
         private fun parseAudio(value: Any?): AudioConfig {

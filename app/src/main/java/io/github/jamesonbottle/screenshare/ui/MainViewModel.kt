@@ -11,6 +11,8 @@ import androidx.lifecycle.viewModelScope
 import io.github.jamesonbottle.screenshare.App
 import io.github.jamesonbottle.screenshare.encode.SettingsStore
 import io.github.jamesonbottle.screenshare.encode.StreamSettings
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
+import io.github.jamesonbottle.screenshare.encode.VideoEncoders
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.net.PcDiscovery
 import io.github.jamesonbottle.screenshare.net.answering
@@ -35,7 +37,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = SettingsStore(application)
 
     // Resolution, bitrate and fps: saved on every change, read when a session starts.
-    var settings by mutableStateOf(store.load())
+    // A saved codec this phone cannot encode falls back to H.264.
+    var settings by mutableStateOf(
+        store.load().let { if (it.videoCodec in VideoEncoders.available) it else it.copy(videoCodec = VideoCodec.H264) },
+    )
         private set
 
     fun change(new: StreamSettings) {
