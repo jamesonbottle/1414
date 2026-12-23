@@ -24,24 +24,24 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 - M14 Constant frame rate and bitrate switches - dropped (user choice 2026-12-22, current behavior is fine): no native MediaCodec setting holds either on a still screen; frame repeats are limited, CBR does not pad
 - [x] M15 Opus audio - codec dropdown (AAC default), saved; MediaCodec Opus encoder, 20 ms packets, Hello `audio.codec`; not checked on devices; PC side is 1313 M15
-- [ ] M16 HEVC video (plan only) - video codec dropdown (H.264 default), saved; HEVC chosen = HEVC is sent or an error says why; never H.264 instead; PC side is 1313 M16
-  - Rewrite - start from current main, do not restore the reverted M16 code; rewrite each touched part whole around one codec type; no default codec arguments, no old-peer paths; update both apps together
-  - Step 0, tiling (1313 M16) - recording of 2026-12-23 (SM8150, c2.qti.hevc.encoder, 864x1920 60 fps): 587 whole pictures, decodes clean
-    - Stream - 2 tile columns, one slice per tile, one buffer per picture, no partial flags; VPS + SPS + PPS in every IDR
-    - Tiles - kept; no documented Android switch turns them off; the PC must play them (1313 M16 step 0)
-    - Level - `debug-59` set no KEY_LEVEL and the encoder wrote level 1; Windows Media Player still plays it whole, so it is not the cause of the cut picture on that path
-    - Framing - one buffer = one picture; no joining of buffers, no timer; BUFFER_FLAG_PARTIAL_FRAME = error
-    - Level check - show the level the encoder wrote (general_level_idc) in the stats
-    - Keyframes - recording has an IDR every 0.3 to 0.6 s, not every 1 s; cause unknown, check on device
-  - Wire - PROTOCOL.md v2 (1313 M16): Hello `proto` 2, `videoCodec` `h264` or `h265`; Reject and Bye carry a reason, shown on screen
-  - Size - the session size is what the settings give; an encoder or PC that cannot take it = error naming the size; never resized
-  - Encoder pick (before Hello, off the main thread) - MediaCodecList REGULAR_CODECS: encoder, `video/hevc`, hardware, not an alias, Surface input, Main profile, CBR, isSizeSupported and areSizeAndRateSupported for the session size and fps; then a trial configure (the session's own format, level included) + createInputSurface + release; use that codec by name (createByCodecName); any check fails = error naming it, no connection
-  - Level (new HevcLevels.kt, pure, unit-tested) - lowest (tier, level) that fits size, sample rate and bitrate, and that the encoder advertises for Main profile
+- [ ] M16 native HEVC video (plan only) - H.265 Main as an equal second codec, chosen in a dropdown (H.264 default), saved; PC side is 1313 M16
+  - Build rule - video encode path designed for two codecs, H.264 on the same path; not branches added to the current one; replaced files deleted; start from current main, no reverted M16 code; no default codec arguments, no old-peer paths
+  - Goals
+    - A1 codec model - one type per codec (wire name, label, MIME, profile, NAL header type, random access and parameter set tests); no codec constant anywhere else
+    - A2 encoder choice - before Hello, off the main thread: REGULAR_CODECS, hardware, not an alias, Surface input, Main profile, CBR, size and rate supported; trial configure with the session format + createInputSurface + release; create by name
+    - A3 level - HevcLevels.kt, pure: lowest (tier, level) that fits size, rate and bitrate and is advertised; KEY_PROFILE and KEY_LEVEL set together
+    - A4 access units - one encoder buffer = one whole picture; BUFFER_FLAG_PARTIAL_FRAME = error; no joining, no timer; VPS + SPS + PPS before every IRAP
+    - A5 video queue - starts and recovers at a random access unit of either codec
+    - A6 tiles - sent as the encoder produces them; the PC shows them (1313 G7)
+    - A7 failures visible - HEVC chosen = HEVC is sent or the screen says why; no resizing, no bitrate change, no retry without profile and level, no H.264 instead
+    - A8 stats - codec, profile, tier and level as written in the SPS
+  - Wire - PROTOCOL.md v2 (1313 M16): Hello `proto` 2, `videoCodec` `h264` or `h265`; Reject and Bye reasons shown on screen
+  - Level rules
     - coded width and height = session size rounded up to 16
     - fits = w*h <= MaxLumaPs, max(w,h) <= sqrt(8*MaxLumaPs), w*h*fps <= MaxLumaSr, bitrate <= MaxBR*1000
-    - order = all Main tier levels upward, then High tier from level 4 (High does not exist below 4)
-    - advertised = some profileLevels entry with profile Main, level >= the wanted constant, and High tier if a High tier level is wanted (constants are ordered Main L, High L, Main L+1)
-    - nothing fits = error that says which of size, rate or bitrate is over and the largest allowed value
+    - order = all Main tier levels upward, then High tier from level 4
+    - advertised = a profileLevels entry with profile Main, level >= the wanted constant, High tier if wanted (constants ordered Main L, High L, Main L+1)
+    - nothing fits, or bitrate outside bitrateRange = error naming the limit
   - Table (H.265 Annex A; matches AOSP MediaCodecInfo) - level: MaxLumaPs, MaxLumaSr, MaxBR kbit/s Main / High
     - 1: 36864, 552960, 128 / -
     - 2: 122880, 3686400, 1500 / -
@@ -57,12 +57,9 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
     - 6.1: 35651584, 2139095040, 120000 / 480000
     - 6.2: 35651584, 4278190080, 240000 / 800000
   - Test vectors (size, fps, bit/s → tier level) - 864x1920 30 7464960 → Main 4; 864x1920 60 12000000 → Main 4.1; 1080x2400 30 12000000 → Main 5; 1440x3200 60 12000000 → Main 5.1; 864x1920 30 50000000 → Main 5.2; 144x320 30 2000000 → Main 2.1; add High tier and each error with a fake advertised list
-  - Configure - KEY_PROFILE HEVCProfileMain and KEY_LEVEL together; refused = error; no retry without them
-  - Bitrate - automatic formula unchanged, same for both codecs; outside the encoder's bitrateRange = error with the range; no clamp in ScreenEncoder for either codec
-  - Keyframes - HEVC NAL type = (first byte >> 1) & 0x3F; VideoQueue IRAP = 16 to 21; AccessUnits prepends the codec config (VPS, SPS, PPS) when a keyframe has no VPS (32)
-  - UI - idle screen: codec dropdown; HEVC selected and unusable = reason shown, sharing does not start, selection kept; streaming stats: codec, profile, tier and level from the encoder output format
+  - Evidence (2026-12-23, SM8150, c2.qti.hevc.encoder, 864x1920 60 fps) - 587 whole pictures; 2 tile columns, one slice per tile, one buffer per picture; no KEY_LEVEL set, SPS says level 1; IDR every 0.3 to 0.6 s instead of 1 s, cause unknown
   - Tests - HevcLevels, VideoQueue and AccessUnits for both codecs, Hello v2, Reject and Bye reasons in StreamSender
-  - Device check - encoder name and level in the stats; 30 and 60 fps; automatic and typed size; 50 Mbit/s; taps still land; PC without an HEVC decoder shows its reason on the phone
+  - Device check - encoder name and level in the stats; 30 and 60 fps; automatic and typed size; 50 Mbit/s; taps land; PC without an HEVC decoder shows its reason
 
 ## Rules
 
