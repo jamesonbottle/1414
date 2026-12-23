@@ -26,8 +26,12 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 - [x] M15 Opus audio - codec dropdown (AAC default), saved; MediaCodec Opus encoder, 20 ms packets, Hello `audio.codec`; not checked on devices; PC side is 1313 M15
 - [ ] M16 HEVC video (plan only) - video codec dropdown (H.264 default), saved; HEVC chosen = HEVC is sent or an error says why; never H.264 instead; PC side is 1313 M16
   - Rewrite - start from current main, do not restore the reverted M16 code; rewrite each touched part whole around one codec type; no default codec arguments, no old-peer paths; update both apps together
-  - Step 0, tiling - 1313 M16 step 0 runs first; reverted builds cut 864x1920 to the left part; phone part: record with pre-release `debug-59`, note buffer flags, pts, slices per buffer, tiles in the PPS
-    - Framing - the rule that makes one whole picture per Video frame comes from that recording; no timer that guesses where a picture ends
+  - Step 0, tiling (1313 M16) - recording of 2026-12-23 (SM8150, c2.qti.hevc.encoder, 864x1920 60 fps): 587 whole pictures, decodes clean
+    - Stream - 2 tile columns, one slice per tile, one buffer per picture, no partial flags; VPS + SPS + PPS in every IDR
+    - Level - `debug-59` set no KEY_LEVEL and the encoder wrote level 1, which forbids 2 tile columns; suspected cause of the cut picture on the PC
+    - Framing - one buffer = one picture; no joining of buffers, no timer; BUFFER_FLAG_PARTIAL_FRAME = error
+    - Level check - read general_level_idc from the SPS the encoder returns; not the configured level = error (if the encoder ignores KEY_LEVEL, decide after the PC test)
+    - Keyframes - recording has an IDR every 0.3 to 0.6 s, not every 1 s; cause unknown, check on device
   - Wire - PROTOCOL.md v2 (1313 M16): Hello `proto` 2, `videoCodec` `h264` or `h265`; Reject and Bye carry a reason, shown on screen
   - Size - the session size is what the settings give; an encoder or PC that cannot take it = error naming the size; never resized
   - Encoder pick (before Hello, off the main thread) - MediaCodecList REGULAR_CODECS: encoder, `video/hevc`, hardware, not an alias, Surface input, Main profile, CBR, isSizeSupported and areSizeAndRateSupported for the session size and fps; then a trial configure (the session's own format, level included) + createInputSurface + release; use that codec by name (createByCodecName); any check fails = error naming it, no connection
