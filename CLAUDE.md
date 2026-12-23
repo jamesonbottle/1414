@@ -28,9 +28,10 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
   - Rewrite - start from current main, do not restore the reverted M16 code; rewrite each touched part whole around one codec type; no default codec arguments, no old-peer paths; update both apps together
   - Step 0, tiling (1313 M16) - recording of 2026-12-23 (SM8150, c2.qti.hevc.encoder, 864x1920 60 fps): 587 whole pictures, decodes clean
     - Stream - 2 tile columns, one slice per tile, one buffer per picture, no partial flags; VPS + SPS + PPS in every IDR
-    - Level - `debug-59` set no KEY_LEVEL and the encoder wrote level 1, which forbids 2 tile columns; suspected cause of the cut picture on the PC
+    - Tiles - kept; no documented Android switch turns them off; the PC must play them (1313 M16 step 0)
+    - Level - `debug-59` set no KEY_LEVEL and the encoder wrote level 1; Windows Media Player still plays it whole, so it is not the cause of the cut picture on that path
     - Framing - one buffer = one picture; no joining of buffers, no timer; BUFFER_FLAG_PARTIAL_FRAME = error
-    - Level check - read general_level_idc from the SPS the encoder returns; not the configured level = error (if the encoder ignores KEY_LEVEL, decide after the PC test)
+    - Level check - show the level the encoder wrote (general_level_idc) in the stats
     - Keyframes - recording has an IDR every 0.3 to 0.6 s, not every 1 s; cause unknown, check on device
   - Wire - PROTOCOL.md v2 (1313 M16): Hello `proto` 2, `videoCodec` `h264` or `h265`; Reject and Bye carry a reason, shown on screen
   - Size - the session size is what the settings give; an encoder or PC that cannot take it = error naming the size; never resized
