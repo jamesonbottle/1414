@@ -58,6 +58,13 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
     - 6.2: 35651584, 4278190080, 240000 / 800000
   - Test vectors (size, fps, bit/s → tier level) - 864x1920 30 7464960 → Main 4; 864x1920 60 12000000 → Main 4.1; 1080x2400 30 12000000 → Main 5; 1440x3200 60 12000000 → Main 5.1; 864x1920 30 50000000 → Main 5.2; 144x320 30 2000000 → Main 2.1; add High tier and each error with a fake advertised list
   - Evidence (2026-12-23, SM8150, c2.qti.hevc.encoder, 864x1920 60 fps) - 587 whole pictures; 2 tile columns, one slice per tile, one buffer per picture; no KEY_LEVEL set, SPS says level 1; IDR every 0.3 to 0.6 s instead of 1 s, cause unknown
+  - Audit of current main (2026-12-23, source read; tests searched, not read in full; nothing run)
+    - H.264 only - ScreenEncoder (MIME), AccessUnits (SPS type 7), VideoQueue (type 5), HelloMessage, strings.xml stats labels, PROTOCOL.md, AccessUnitsTest and StreamSenderTest samples
+    - AccessUnits on HEVC - finds no SPS, so it prepends the parameter sets to keyframes that already carry them
+    - PC Bye looks like a normal end - SessionController goes to Idle with no message; show the Bye and Reject reasons
+    - Encoder failure after Accept - no Bye is sent, the PC sees a plain close
+    - Queue - StreamSender builds VideoQueue itself; give it the codec
+    - Codec independent, no change - TLS and plaintext connectors, pairing, discovery, audio capture and encode, input injection, projection consent and service
   - Tests - HevcLevels, VideoQueue and AccessUnits for both codecs, Hello v2, Reject and Bye reasons in StreamSender
   - Device check - encoder name and level in the stats; 30 and 60 fps; automatic and typed size; 50 Mbit/s; taps land; PC without an HEVC decoder shows its reason
 
