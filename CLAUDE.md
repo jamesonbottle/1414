@@ -5,7 +5,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10, M12 and M15 done; M13 (keyboard) planned only
+- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10, M12 and M15 done; M13 (keyboard) and M16 (HEVC) planned only
 - Untested - M9, M10 and M15 (Opus) on devices; no Android SDK in the authoring sandbox, CI is the only Android build
 - Next - check M9, M10 and M15 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
@@ -24,6 +24,39 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 - M14 Constant frame rate and bitrate switches - dropped (user choice 2026-12-22, current behavior is fine): no native MediaCodec setting holds either on a still screen; frame repeats are limited, CBR does not pad
 - [x] M15 Opus audio - codec dropdown (AAC default), saved; MediaCodec Opus encoder, 20 ms packets, Hello `audio.codec`; not checked on devices; PC side is 1313 M15
+- [ ] M16 HEVC video (plan only) - video codec dropdown (H.264 default, HEVC), saved; HEVC only if this phone can encode the session exactly and the PC accepts it; PC side is 1313 M16
+  - Wire - Hello `videoCodecs` `["hevc","h264"]` when HEVC is chosen and passed the check below, else absent; Accept payload empty = H.264, `hevc` = HEVC; a codec not offered = protocol error; details in 1313 M16, PROTOCOL.md edited in both repos with the code
+  - Size - one size for both codecs (Hello is sent before the PC answers); if HEVC cannot take it, do not resize, send H.264
+  - Encoder pick (before Hello, off the main thread) - MediaCodecList REGULAR_CODECS: encoder, `video/hevc`, hardware, not an alias, Surface input, Main profile, CBR, isSizeSupported and areSizeAndRateSupported for the session size and fps; then a trial configure (the session's own format, level included) + createInputSurface + release; use that codec later by name (createByCodecName), not createEncoderByType
+  - Level (new HevcLevels.kt, pure, unit-tested) - lowest (tier, level) that fits size, sample rate and bitrate, and that the encoder advertises for Main profile
+    - coded width and height = session size rounded up to 16
+    - fits = w*h <= MaxLumaPs, max(w,h) <= sqrt(8*MaxLumaPs), w*h*fps <= MaxLumaSr, bitrate <= MaxBR*1000
+    - order = all Main tier levels upward, then High tier from level 4 (High does not exist below 4)
+    - advertised = some profileLevels entry with profile Main, level >= the wanted constant, and High tier if a High tier level is wanted (constants are ordered Main L, High L, Main L+1)
+    - nothing fits the bitrate = lower it to the largest MaxBR the encoder advertises for a level that fits size and rate; then clamp to bitrateRange; show the real figure
+    - nothing fits size and rate = HEVC unavailable
+  - Table (H.265 Annex A; matches AOSP MediaCodecInfo) - level: MaxLumaPs, MaxLumaSr, MaxBR kbit/s Main / High
+    - 1: 36864, 552960, 128 / -
+    - 2: 122880, 3686400, 1500 / -
+    - 2.1: 245760, 7372800, 3000 / -
+    - 3: 552960, 16588800, 6000 / -
+    - 3.1: 983040, 33177600, 10000 / -
+    - 4: 2228224, 66846720, 12000 / 30000
+    - 4.1: 2228224, 133693440, 20000 / 50000
+    - 5: 8912896, 267386880, 25000 / 100000
+    - 5.1: 8912896, 534773760, 40000 / 160000
+    - 5.2: 8912896, 1069547520, 60000 / 240000
+    - 6: 35651584, 1069547520, 60000 / 240000
+    - 6.1: 35651584, 2139095040, 120000 / 480000
+    - 6.2: 35651584, 4278190080, 240000 / 800000
+  - Test vectors (size, fps, bit/s → tier level) - 864x1920 30 7464960 → Main 4; 864x1920 60 12000000 → Main 4.1; 1080x2400 30 12000000 → Main 5; 1440x3200 60 12000000 → Main 5.1; 864x1920 30 50000000 → Main 5.2; 144x320 30 2000000 → Main 2.1; add High tier, bitrate lowered and nothing fits with a fake advertised list
+  - Configure - KEY_PROFILE HEVCProfileMain and KEY_LEVEL together, never one alone; if configure refuses them, release and retry on a new codec without both; the other keys as H.264
+  - Bitrate - automatic formula unchanged (same figure for both codecs, HEVC gives the better picture)
+  - Order of calls - awaitDecision returns the codec; it reaches VideoQueue, CaptureSource.start, CaptureTicket, ScreenMirror, ScreenEncoder, AccessUnits (VideoQueue is built before Accept: set it before the first offer)
+  - Keyframes - HEVC NAL type = (first byte >> 1) & 0x3F; VideoQueue IRAP = 16 to 21; AccessUnits prepends the codec config (VPS, SPS, PPS) when a keyframe has no VPS (32)
+  - UI - idle screen: codec dropdown, and "HEVC not available on this phone at this size" when the check fails; streaming stats: codec, profile, tier and level from the encoder output format, and why H.264 runs when HEVC was chosen
+  - Tests - HevcLevels, VideoQueue and AccessUnits for both codecs, `videoCodecs` in HelloMessage, Accept payload in StreamSender
+  - Device check - encoder name and level in the stats; 30 and 60 fps; automatic and typed size; 50 Mbit/s; taps still land; PC that answers H.264
 
 ## Rules
 
