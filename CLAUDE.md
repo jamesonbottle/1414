@@ -5,7 +5,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
 
 ## Status (update every session)
 
-- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10, M12 and M15 done; M13 (keyboard) planned only
+- State - M1 to M8 done and checked on devices (user check 2026-12-22); M9, M10, M12 and M15 done; M13 (keyboard) and M16 (HEVC) planned only
 - Untested - M9, M10 and M15 (Opus) on devices; no Android SDK in the authoring sandbox, CI is the only Android build
 - Next - check M9, M10 and M15 on devices
 - [x] M1 Protocol - FrameType, Frame, FrameCodec, HelloMessage, PairingCode + tests green (CI run 50695258390: FrameCodecTest 13, HelloMessageTest 14, PairingCodeTest 4, 0 failed; pairing vectors cross-checked in Python and in the Windows repo's tests)
@@ -24,6 +24,20 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 - M14 Constant frame rate and bitrate switches - dropped (user choice 2026-12-22, current behavior is fine): no native MediaCodec setting holds either on a still screen; frame repeats are limited, CBR does not pad
 - [x] M15 Opus audio - codec dropdown (AAC default), saved; MediaCodec Opus encoder, 20 ms packets, Hello `audio.codec`; not checked on devices; PC side is 1313 M15
+- [ ] M16 HEVC video (plan only) - video codec dropdown, H.264 default, HEVC opt-in; PC side is 1313 M16
+  - Order - last, on top of the working app: after the open device checks and M13
+  - Unchanged - with HEVC not chosen, both apps send the same bytes as today
+  - Protocol - Hello optional `hevc` (bool, absent = false: phone wants HEVC and can encode it at this size and fps); Accept payload empty = H.264, one byte 01 = HEVC, 01 only if `hevc` was true; any other payload = protocol error; `proto` stays 1; a Video frame stays one access unit, HEVC with VPS, SPS and PPS before every keyframe; change both PROTOCOL.md copies
+  - Old and new apps - old PC ignores `hevc` and sends an empty Accept; old phone never sends `hevc`; both pairs stream H.264
+  - Setting - StreamSettings.videoCodec, saved by SettingsStore; dropdown like the audio one; HEVC unavailable without a hardware HEVC encoder
+  - Offer - `hevc` true only if HEVC is chosen and a hardware encoder takes this size and fps (MediaCodecList, isHardwareAccelerated, areSizeAndRateSupported); otherwise H.264
+  - Encoder - HEVC encoding is not on every phone, and the AOSP software encoder stops at 512x512: create the checked one by name (createByCodecName), never by type; same settings and bitrate as H.264; a configure failure ends the session with the existing message
+  - Codec path - StreamSender.awaitDecision returns the codec (null = declined) instead of Boolean; SessionController passes it to CaptureSource.start → ScreenCaptureService → CaptureTicket → ScreenMirror → ScreenEncoder
+  - NAL - new encode/NalUnits.kt replaces VideoQueue.isIdr and AccessUnits.hasSps; HEVC type = (byte >> 1) & 0x3F, keyframe = 16 to 21, parameter sets = 32 to 34; the H.264 check never matches HEVC, so nothing would be sent, without an error
+  - VideoQueue - built before the codec is known: set it after Accept, before the first offer
+  - Changes - new encode/VideoCodec.kt (as AudioCodec.kt); App.kt, HelloMessage, StreamSender, SessionController, Capture, StreamSettings, SettingsStore, EncoderInfo, ScreenEncoder, AccessUnits, VideoQueue, MainScreen, strings.xml (stats say H.264 now); README; Decisions and Files here
+  - Tests - HEVC byte vectors in AccessUnitsTest and StreamSenderTest; `hevc` in HelloMessageTest; Accept empty, 01 and invalid
+  - Device checks - stats show the codec in use; automatic and typed sizes; 60 fps; rotation; still screen; control; PC that answers H.264; old app with new, both ways
 
 ## Rules
 
