@@ -1,7 +1,7 @@
 package io.github.jamesonbottle.screenshare.encode
 
 // Fixed for the whole session; the same values go into Hello. Sample rate and channels are not a choice.
-data class AudioConfig(val bitrate: Int, val codec: AudioCodec = AudioCodec.AAC) {
+data class AudioConfig(val bitrate: Int, val codec: AudioCodec) {
     val sampleRate: Int get() = SAMPLE_RATE
     val channels: Int get() = CHANNELS
 

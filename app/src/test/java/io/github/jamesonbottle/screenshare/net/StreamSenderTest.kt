@@ -1,13 +1,16 @@
 package io.github.jamesonbottle.screenshare.net
 
+import io.github.jamesonbottle.screenshare.encode.AccessUnit
+import io.github.jamesonbottle.screenshare.protocol.ByeReason
 import io.github.jamesonbottle.screenshare.protocol.FrameCodec
 import io.github.jamesonbottle.screenshare.protocol.FrameType
 import io.github.jamesonbottle.screenshare.protocol.InputMessage
+import io.github.jamesonbottle.screenshare.protocol.RejectReason
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,53 +28,47 @@ class StreamSenderTest {
     private val idr = byteArrayOf(0, 0, 0, 1, 0x65, 1)
     private val delta = byteArrayOf(0, 0, 0, 1, 0x41, 2)
 
-    private fun frames(vararg types: Int): ByteArray {
+    private fun key(pts: Long) = AccessUnit(pts, idr, randomAccess = true)
+
+    private fun change(pts: Long) = AccessUnit(pts, delta, randomAccess = false)
+
+    private fun frame(type: Int, vararg payload: Int): ByteArray {
         val bytes = ByteArrayOutputStream()
-        types.forEach { FrameCodec.write(DataOutputStream(bytes), it) }
+        FrameCodec.write(DataOutputStream(bytes), type, ByteArray(payload.size) { payload[it].toByte() })
         return bytes.toByteArray()
     }
+
+    private fun bye(reason: Int = 0) = frame(FrameType.BYE, reason)
 
     private fun sender(incoming: ByteArray = ByteArray(0), capacity: Int = 30) =
         StreamSender(ByteArrayInputStream(incoming), ByteArrayOutputStream(), Dispatchers.Unconfined, capacity)
 
     @Test
-    fun dropsEverythingBeforeTheFirstIdr() {
+    fun dropsEverythingBeforeTheFirstRandomAccessUnit() {
         val sender = sender()
-        assertEquals(VideoOffer.BROKE_CHAIN, sender.offerVideo(0, delta))
-        assertEquals(VideoOffer.DROPPED, sender.offerVideo(1, delta))
-        assertEquals(VideoOffer.QUEUED, sender.offerVideo(2, idr))
-        assertEquals(VideoOffer.QUEUED, sender.offerVideo(3, delta))
-    }
-
-    @Test
-    fun afterAFullQueueDropsUntilTheNextIdr() = runBlocking {
-        val out = ByteArrayOutputStream()
-        // REQUEST_KEYFRAME then BYE; the queue holds one frame.
-        val sender = StreamSender(
-            ByteArrayInputStream(frames(FrameType.REQUEST_KEYFRAME, FrameType.BYE)), out, Dispatchers.Unconfined, 1,
-        )
-        assertEquals(VideoOffer.QUEUED, sender.offerVideo(7, idr))
-        assertEquals(VideoOffer.BROKE_CHAIN, sender.offerVideo(8, delta))
-
-        var keyframeRequests = 0
-        sender.run(onKeyframeRequest = { keyframeRequests++ }) // drains the queue
-        assertEquals(1, keyframeRequests)
-        val sent = FrameCodec.read(DataInputStream(ByteArrayInputStream(out.toByteArray())))!!
-        assertEquals(FrameType.VIDEO, sent.type)
-        assertArrayEquals(byteArrayOf(0, 0, 0, 0, 0, 0, 0, 7) + idr, sent.payload)
-
-        assertEquals("room again, but the chain is broken", VideoOffer.DROPPED, sender.offerVideo(9, delta))
-        assertEquals(VideoOffer.QUEUED, sender.offerVideo(10, idr))
+        assertEquals(VideoOffer.BROKE_CHAIN, sender.offerVideo(change(0)))
+        assertEquals(VideoOffer.DROPPED, sender.offerVideo(change(1)))
+        assertEquals(VideoOffer.QUEUED, sender.offerVideo(key(2)))
+        assertEquals(VideoOffer.QUEUED, sender.offerVideo(change(3)))
     }
 
     @Test
     fun countsOffersDropsSendsAndKeyframeRequests() = runBlocking {
-        val sender = sender(frames(FrameType.REQUEST_KEYFRAME, FrameType.BYE), capacity = 1)
-        sender.offerVideo(0, idr)
-        sender.offerVideo(1, delta) // full
+        val out = ByteArrayOutputStream()
+        val sender = StreamSender(
+            ByteArrayInputStream(frame(FrameType.REQUEST_KEYFRAME) + bye()), out, Dispatchers.Unconfined, 1,
+        )
+        sender.offerVideo(key(7))
+        sender.offerVideo(change(8)) // full
         assertEquals(SenderCounters(offered = 2, dropped = 1, queued = 1), sender.counters())
 
-        sender.run(onKeyframeRequest = {}) // drains the queue
+        var keyframeRequests = 0
+        sender.run(onKeyframeRequest = { keyframeRequests++ }) // drains the queue
+
+        assertEquals(1, keyframeRequests)
+        val sent = FrameCodec.read(DataInputStream(ByteArrayInputStream(out.toByteArray())))!!
+        assertEquals(FrameType.VIDEO, sent.type)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 0, 0, 0, 0, 7) + idr, sent.payload)
         assertEquals(
             SenderCounters(offered = 2, sent = 1, sentBytes = idr.size.toLong(), dropped = 1, keyframeRequests = 1),
             sender.counters(),
@@ -91,7 +88,7 @@ class StreamSenderTest {
             override fun write(b: Int): Unit = throw IOException("broken")
         }
         val sender = StreamSender(input, output, Dispatchers.Unconfined)
-        sender.offerVideo(0, idr)
+        sender.offerVideo(key(0))
 
         val error = assertThrows(IOException::class.java) { runBlocking { sender.run(onKeyframeRequest = {}) } }
         assertEquals("broken", error.message)
@@ -101,8 +98,8 @@ class StreamSenderTest {
     @Test
     fun queuedAudioGoesOutBeforeQueuedVideo() = runBlocking {
         val out = ByteArrayOutputStream()
-        val sender = StreamSender(ByteArrayInputStream(frames(FrameType.BYE)), out, Dispatchers.Unconfined)
-        sender.offerVideo(1, idr)
+        val sender = StreamSender(ByteArrayInputStream(bye()), out, Dispatchers.Unconfined)
+        sender.offerVideo(key(1))
         sender.offerAudio(2, byteArrayOf(9))
         sender.run(onKeyframeRequest = {})
 
@@ -114,37 +111,64 @@ class StreamSenderTest {
     }
 
     @Test
-    fun nothingIsWrittenAfterBye() = runBlocking {
-        val out = ByteArrayOutputStream()
-        val sender = StreamSender(ByteArrayInputStream(frames(FrameType.BYE)), out, Dispatchers.Unconfined)
-        sender.sayBye()
-        sender.offerVideo(0, idr)
-        sender.run(onKeyframeRequest = {})
+    fun byeCarriesItsReasonAndNothingFollowsIt() = runBlocking {
+        for (reason in listOf(ByeReason.NORMAL, ByeReason.CAPTURE_FAILED)) {
+            val out = ByteArrayOutputStream()
+            val sender = StreamSender(ByteArrayInputStream(bye()), out, Dispatchers.Unconfined)
+            sender.sayBye(reason)
+            sender.offerVideo(key(0))
+            sender.run(onKeyframeRequest = {})
 
-        assertArrayEquals(frames(FrameType.BYE), out.toByteArray())
+            assertArrayEquals(bye(reason.code), out.toByteArray())
+        }
     }
 
     @Test
-    fun decision() = runBlocking {
-        assertTrue(sender(frames(FrameType.ACCEPT)).awaitDecision())
-        assertFalse(sender(frames(FrameType.REJECT)).awaitDecision())
-        assertFalse(sender(frames(FrameType.BYE)).awaitDecision())
+    fun acceptAndEveryRejectReason() = runBlocking {
+        assertNull(sender(frame(FrameType.ACCEPT)).awaitDecision())
+        for (reason in RejectReason.entries) {
+            assertEquals(reason, sender(frame(FrameType.REJECT, reason.code)).awaitDecision())
+        }
+        assertEquals(listOf(1, 2, 3, 4, 5), RejectReason.entries.map { it.code })
+    }
+
+    @Test
+    fun badAnswersAreErrors() {
         assertThrows(EOFException::class.java) { runBlocking { sender().awaitDecision() } }
-        assertThrows(ProtocolException::class.java) {
-            runBlocking { sender(frames(FrameType.VIDEO)).awaitDecision() }
+        val bad = listOf(
+            frame(FrameType.REJECT),
+            frame(FrameType.REJECT, 0),
+            frame(FrameType.REJECT, 6),
+            frame(FrameType.REJECT, 1, 1),
+            frame(FrameType.ACCEPT, 0),
+            frame(FrameType.VIDEO),
+            bye(),
+        )
+        for (incoming in bad) {
+            assertThrows(ProtocolException::class.java) { runBlocking { sender(incoming).awaitDecision() } }
+        }
+    }
+
+    @Test
+    fun theReasonOfThePcsByeIsReturned() = runBlocking {
+        assertEquals(ByeReason.NORMAL, sender(bye(0)).run(onKeyframeRequest = {}))
+        assertEquals(ByeReason.DECODER_FAILED, sender(bye(1)).run(onKeyframeRequest = {}))
+        assertNull("closed without Bye", sender().run(onKeyframeRequest = {}))
+        // 2 is the phone's own reason; the PC never sends it.
+        for (incoming in listOf(bye(2), bye(3), frame(FrameType.BYE))) {
+            assertThrows(ProtocolException::class.java) {
+                runBlocking { sender(incoming).run(onKeyframeRequest = {}) }
+            }
         }
         Unit
     }
 
     @Test
     fun decodesControlFramesAndRejectsUnexpectedOnes() = runBlocking {
-        val incoming = ByteArrayOutputStream().also {
-            val out = DataOutputStream(it)
-            FrameCodec.write(out, FrameType.POINTER, byteArrayOf(0, 0, 1, 0, 2))
-            FrameCodec.write(out, FrameType.SCROLL, byteArrayOf(0, 3, 0, 4, -1, -5))
-            FrameCodec.write(out, FrameType.NAV, byteArrayOf(1))
-            FrameCodec.write(out, FrameType.BYE)
-        }.toByteArray()
+        val incoming = frame(FrameType.POINTER, 0, 0, 1, 0, 2) +
+            frame(FrameType.SCROLL, 0, 3, 0, 4, -1, -5) +
+            frame(FrameType.NAV, 1) +
+            bye()
         val received = mutableListOf<InputMessage>()
         sender(incoming).run(onKeyframeRequest = {}, onInput = { received += it })
         assertEquals(
@@ -153,11 +177,11 @@ class StreamSenderTest {
         )
 
         assertThrows(ProtocolException::class.java) {
-            runBlocking { sender(frames(FrameType.ACCEPT)).run(onKeyframeRequest = {}) }
+            runBlocking { sender(frame(FrameType.ACCEPT)).run(onKeyframeRequest = {}) }
         }
         // A control frame with the wrong length ends the session.
         assertThrows(ProtocolException::class.java) {
-            runBlocking { sender(frames(FrameType.POINTER)).run(onKeyframeRequest = {}) }
+            runBlocking { sender(frame(FrameType.POINTER)).run(onKeyframeRequest = {}) }
         }
         Unit
     }

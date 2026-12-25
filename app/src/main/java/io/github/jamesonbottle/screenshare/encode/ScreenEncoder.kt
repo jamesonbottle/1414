@@ -1,43 +1,46 @@
 package io.github.jamesonbottle.screenshare.encode
 
 import android.media.MediaCodec
-import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 
-// H.264 from an input Surface. After the constructor, every codec call happens on the encoder's own
-// thread, so callbacks, keyframe requests and release cannot race. onAccessUnit and onError run there.
+// The chosen encoder, fed by an input Surface. After the constructor, every codec call happens on the
+// encoder's own thread, so callbacks, keyframe requests and release cannot race.
+// onAccessUnit, onError and onInfo run there.
 class ScreenEncoder(
-    private val config: EncoderConfig,
+    private val chosen: ChosenEncoder,
     originUs: Long,
-    onAccessUnit: (ptsUs: Long, accessUnit: ByteArray) -> Unit,
+    onAccessUnit: (AccessUnit) -> Unit,
     private val onError: (String) -> Unit,
     private val onInfo: (EncoderInfo) -> Unit,
 ) {
     private val thread = HandlerThread("ScreenEncoder").apply { start() }
     private val handler = Handler(thread.looper)
-    private val units = AccessUnits(originUs, onAccessUnit)
-    private val codec = MediaCodec.createEncoderByType(MIME)
+    private val units = AccessUnits(chosen.config.codec, originUs, ::reportStream, onAccessUnit)
+    private val codec: MediaCodec
     private var released = false // encoder thread only
-    private var targetBitrate = config.bitrate // set in init, before any callback
+    private var width = chosen.config.width // encoder thread only
+    private var height = chosen.config.height // encoder thread only
 
     val surface: Surface
 
     init {
+        var created: MediaCodec? = null
         try {
-            codec.setCallback(Output(), handler)
-            val capabilities = codec.codecInfo.getCapabilitiesForType(MIME).videoCapabilities
-            capabilities?.let { targetBitrate = it.bitrateRange.clamp(config.bitrate) }
-            codec.configure(format(config), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            surface = codec.createInputSurface()
+            created = MediaCodec.createByCodecName(chosen.name)
+            created.setCallback(Output(), handler)
+            created.configure(chosen.format(), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            surface = created.createInputSurface()
+            codec = created
         } catch (e: Exception) {
-            codec.release()
+            created?.release()
             thread.quitSafely()
+            val config = chosen.config
             throw IllegalStateException(
-                "The encoder refused ${config.width}x${config.height} at ${config.fps} fps",
+                "${chosen.name} refused ${config.codec.label} ${config.width}x${config.height} at ${config.fps} fps",
                 e,
             )
         }
@@ -79,41 +82,28 @@ class ScreenEncoder(
         }
     }
 
-    private fun format(config: EncoderConfig) =
-        MediaFormat.createVideoFormat(MIME, config.width, config.height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, targetBitrate)
-            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
-            setInteger(MediaFormat.KEY_FRAME_RATE, config.fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-            setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
-            setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
-            // The display may refresh at 60 to 120 Hz; KEY_FRAME_RATE is only a hint for Surface input.
-            setFloat(KEY_MAX_FPS_TO_ENCODER, config.fps.toFloat())
-            // A still screen produces no new frames.
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / config.fps * 3)
-        }
+    // Encoder thread, called by AccessUnits when the SPS first appears or changes.
+    private fun reportStream(sps: ByteArray) {
+        val config = chosen.config
+        val info = codec.codecInfo
+        onInfo(
+            EncoderInfo(
+                name = info.name,
+                hardware = info.isHardwareAccelerated,
+                stream = "${config.codec.label} ${config.codec.describeSps(sps)}",
+                width = width,
+                height = height,
+                targetBitrate = config.bitrate,
+            ),
+        )
+    }
 
     private inner class Output : MediaCodec.Callback() {
         override fun onInputBufferAvailable(codec: MediaCodec, index: Int) = Unit // input is the Surface
 
         override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
-            if (released) return
-            try {
-                val info = codec.codecInfo
-                onInfo(
-                    EncoderInfo(
-                        name = info.name,
-                        hardware = info.isHardwareAccelerated,
-                        width = format.getInteger(MediaFormat.KEY_WIDTH, config.width),
-                        height = format.getInteger(MediaFormat.KEY_HEIGHT, config.height),
-                        targetBitrate = targetBitrate,
-                    ),
-                )
-            } catch (e: IllegalStateException) {
-                onError("Video encoder failed: ${e.message}")
-            }
+            width = format.getInteger(MediaFormat.KEY_WIDTH, width)
+            height = format.getInteger(MediaFormat.KEY_HEIGHT, height)
         }
 
         override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
@@ -123,13 +113,10 @@ class ScreenEncoder(
                 buffer.position(info.offset).limit(info.offset + info.size)
                 val data = ByteArray(info.size).also { buffer.get(it) }
                 codec.releaseOutputBuffer(index, false)
-                units.add(
-                    data,
-                    info.presentationTimeUs,
-                    codecConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0,
-                    keyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0,
-                )
+                units.add(data, info.presentationTimeUs, info.flags)
             } catch (e: IllegalStateException) {
+                onError("Video encoder failed: ${e.message}")
+            } catch (e: IllegalArgumentException) {
                 onError("Video encoder failed: ${e.message}")
             }
         }
@@ -137,12 +124,5 @@ class ScreenEncoder(
         override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
             if (!released) onError("Video encoder failed: ${e.diagnosticInfo}")
         }
-    }
-
-    private companion object {
-        const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
-
-        // MediaFormat.KEY_MAX_FPS_TO_ENCODER as a literal; codecs that do not know it ignore it.
-        const val KEY_MAX_FPS_TO_ENCODER = "max-fps-to-encoder"
     }
 }

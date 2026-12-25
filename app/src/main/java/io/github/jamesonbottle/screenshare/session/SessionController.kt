@@ -1,14 +1,17 @@
 package io.github.jamesonbottle.screenshare.session
 
 import io.github.jamesonbottle.screenshare.capture.Capture
+import io.github.jamesonbottle.screenshare.encode.AccessUnit
 import io.github.jamesonbottle.screenshare.capture.CaptureSink
 import io.github.jamesonbottle.screenshare.capture.CaptureSource
+import io.github.jamesonbottle.screenshare.capture.PreparedCapture
 import io.github.jamesonbottle.screenshare.encode.EncoderInfo
 import io.github.jamesonbottle.screenshare.input.InputSink
 import io.github.jamesonbottle.screenshare.net.PlainConnector
 import io.github.jamesonbottle.screenshare.net.StreamSender
 import io.github.jamesonbottle.screenshare.net.TlsConnector
 import io.github.jamesonbottle.screenshare.net.VideoOffer
+import io.github.jamesonbottle.screenshare.protocol.ByeReason
 import io.github.jamesonbottle.screenshare.protocol.InputMessage
 import io.github.jamesonbottle.screenshare.protocol.PairingCode
 import io.github.jamesonbottle.screenshare.stats.VideoStats
@@ -77,16 +80,16 @@ class SessionController(
         input?.release()
         _stats.value = null
         _state.value = SessionState.Idle
-        scope.launch(io) { close(session, sayBye = true) }
+        scope.launch(io) { close(session, bye = ByeReason.NORMAL) }
     }
 
     // Always on `io`: closing a TLS socket writes to the network.
-    private suspend fun close(session: Session, sayBye: Boolean) = withContext(io + NonCancellable) {
+    private suspend fun close(session: Session, bye: ByeReason?) = withContext(io + NonCancellable) {
         val sender = session.sender
-        if (sayBye && sender != null) {
+        if (bye != null && sender != null) {
             // A blocked write must not delay the close for long; closing the socket releases it.
-            val bye = scope.launch(io) { runCatching { sender.sayBye() } }
-            withTimeoutOrNull(BYE_TIMEOUT_MS) { bye.join() }
+            val said = scope.launch(io) { runCatching { sender.sayBye(bye) } }
+            withTimeoutOrNull(BYE_TIMEOUT_MS) { said.join() }
         }
         runCatching { session.socket.close() }
         Unit
@@ -99,7 +102,7 @@ class SessionController(
             coroutineContext.job.ensureActive()
             SessionState.Error(e.message ?: e.javaClass.simpleName)
         } finally {
-            close(session, sayBye = false)
+            close(session, bye = null)
         }
         // A stopped or replaced session must not overwrite the state of the current one.
         if (current === session && !session.stopped) {
@@ -116,6 +119,9 @@ class SessionController(
         source: CaptureSource,
         encrypted: Boolean,
     ): SessionState {
+        // Before connecting: a phone that cannot encode what was asked has nothing to say to the PC.
+        val prepared = source.prepare()
+        if (session.stopped) return SessionState.Idle
         var certSha256: ByteArray? = null
         val socket = withContext(io) {
             if (encrypted) {
@@ -127,7 +133,7 @@ class SessionController(
             }
         }
         val sender = StreamSender(socket.getInputStream(), socket.getOutputStream(), io)
-        val hello = source.hello()
+        val hello = prepared.hello
         sender.sendHello(hello)
         session.sender = sender
         val cert = certSha256
@@ -136,26 +142,35 @@ class SessionController(
             if (cert == null) SessionState.WaitingForAllow
             else SessionState.ConfirmCode(PairingCode.compute(cert, hello.nonce)),
         )
-        if (!sender.awaitDecision()) return SessionState.Error("The PC declined the connection")
+        sender.awaitDecision()?.let { return SessionState.Error(it.message) }
         show(session, SessionState.Streaming(encrypted))
         val inputAllowed = encrypted && hello.input
         if (inputAllowed && current === session) input?.setFrame(hello.width, hello.height)
-        return send(session, sender, source, inputAllowed)
+        return send(session, sender, prepared, inputAllowed)
+    }
+
+    // How the streaming ended: error is what the screen says, null for a normal end.
+    private sealed class End(val error: String?) {
+        // The phone's side ended it, so the PC is told why.
+        class Phone(error: String?) : End(error)
+
+        // The PC ended it, or the link did: there is nothing left to say.
+        class Pc(error: String?) : End(error)
     }
 
     // Captures and sends until the PC leaves, the capture ends or stop() is called.
     private suspend fun send(
         session: Session,
         sender: StreamSender,
-        source: CaptureSource,
+        prepared: PreparedCapture,
         inputAllowed: Boolean,
     ): SessionState {
         if (session.stopped) return SessionState.Idle
-        val ended = CompletableDeferred<String?>()
+        val ended = CompletableDeferred<End>()
         val encoder = MutableStateFlow<EncoderInfo?>(null) // set on the encoder thread
-        val capture = source.start(object : CaptureSink {
-            override fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray) {
-                if (sender.offerVideo(ptsUs, accessUnit) == VideoOffer.BROKE_CHAIN) session.capture?.requestKeyframe()
+        val capture = prepared.start(object : CaptureSink {
+            override fun onAccessUnit(unit: AccessUnit) {
+                if (sender.offerVideo(unit) == VideoOffer.BROKE_CHAIN) session.capture?.requestKeyframe()
             }
 
             override fun onAudioFrame(ptsUs: Long, frame: ByteArray) = sender.offerAudio(ptsUs, frame)
@@ -165,7 +180,7 @@ class SessionController(
             }
 
             override fun onEnded(error: String?) {
-                ended.complete(error)
+                ended.complete(End.Phone(error))
             }
         })
         session.capture = capture
@@ -173,26 +188,38 @@ class SessionController(
             return coroutineScope {
                 launch {
                     try {
-                        sender.run(
+                        val bye = sender.run(
                             onKeyframeRequest = capture::requestKeyframe,
                             onInput = { message -> deliver(session, inputAllowed, message) },
                         )
-                        ended.complete(null)
+                        ended.complete(End.Pc(pcEndError(bye)))
                     } catch (e: Exception) {
                         coroutineContext.job.ensureActive()
-                        ended.complete(e.message ?: e.javaClass.simpleName)
+                        ended.complete(End.Pc(e.message ?: e.javaClass.simpleName))
                     }
                 }
                 val ticker = launch { publishStats(session, sender, encoder) }
-                val error = ended.await()
+                val end = ended.await()
                 ticker.cancel()
-                close(session, sayBye = error == null) // releases the blocked read
-                if (error == null) SessionState.Idle else SessionState.Error(error)
+                val bye = when {
+                    end !is End.Phone -> null
+                    end.error == null -> ByeReason.NORMAL
+                    else -> ByeReason.CAPTURE_FAILED
+                }
+                close(session, bye) // releases the blocked read
+                end.error?.let { SessionState.Error(it) } ?: SessionState.Idle
             }
         } finally {
             capture.stop()
             if (current === session) _stats.value = null
         }
+    }
+
+    // bye is null when the PC closed without saying why.
+    private fun pcEndError(bye: ByeReason?): String? = when (bye) {
+        ByeReason.NORMAL -> null
+        ByeReason.DECODER_FAILED -> "The PC's video decoder failed"
+        ByeReason.CAPTURE_FAILED, null -> "The PC closed the connection"
     }
 
     // Until cancelled. A stopped or replaced session publishes nothing.

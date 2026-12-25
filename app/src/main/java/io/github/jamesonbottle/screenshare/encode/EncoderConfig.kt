@@ -2,11 +2,11 @@ package io.github.jamesonbottle.screenshare.encode
 
 import kotlin.math.roundToInt
 
-// Fixed for the whole session; the same size and fps go into Hello.
-data class EncoderConfig(val width: Int, val height: Int, val fps: Int, val bitrate: Int) {
+// Fixed for the whole session; the same codec, size and fps go into Hello.
+data class EncoderConfig(val codec: VideoCodec, val width: Int, val height: Int, val fps: Int, val bitrate: Int) {
     companion object {
         private const val AUTO_LONG_SIDE = 1920
-        private const val AUTO_ALIGNMENT = 16 // accepted by every hardware H.264 encoder
+        private const val AUTO_ALIGNMENT = 16 // a whole macroblock; no hardware encoder asks for more
         private const val MIN_SIDE = 144
         private const val MAX_SIDE = 4096
         private const val BITS_PER_PIXEL = 0.15
@@ -16,7 +16,7 @@ data class EncoderConfig(val width: Int, val height: Int, val fps: Int, val bitr
         private const val MAX_MBPS = 50.0
 
         // width and height are the display's. Chosen values out of range are pulled into it.
-        fun forDisplay(width: Int, height: Int, settings: StreamSettings = StreamSettings()): EncoderConfig {
+        fun forDisplay(width: Int, height: Int, settings: StreamSettings): EncoderConfig {
             val (w, h) = size(width, height, settings.width.toIntOrNull(), settings.height.toIntOrNull())
             val chosen = settings.bitrateMbps.replace(',', '.').toDoubleOrNull()
             val bitrate = if (chosen != null) {
@@ -24,7 +24,7 @@ data class EncoderConfig(val width: Int, val height: Int, val fps: Int, val bitr
             } else {
                 (w * h * settings.fps * BITS_PER_PIXEL).toInt().coerceIn(MIN_AUTO_BITRATE, MAX_AUTO_BITRATE)
             }
-            return EncoderConfig(w, h, settings.fps, bitrate)
+            return EncoderConfig(settings.videoCodec, w, h, settings.fps, bitrate)
         }
 
         // Always the display's shape, so the system adds no black bars. A typed width and height are
@@ -38,7 +38,7 @@ data class EncoderConfig(val width: Int, val height: Int, val fps: Int, val bitr
             val smallest = MIN_SIDE.toDouble() / minOf(displayWidth, displayHeight)
             val largest = MAX_SIDE.toDouble() / maxOf(displayWidth, displayHeight)
             val scale = wanted.coerceAtLeast(smallest).coerceAtMost(largest)
-            // H.264 4:2:0 needs even sides.
+            // 4:2:0 needs even sides.
             fun side(pixels: Int) = (pixels * scale).roundToInt() / 2 * 2
             return side(displayWidth) to side(displayHeight)
         }

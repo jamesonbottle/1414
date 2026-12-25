@@ -5,10 +5,10 @@ import org.junit.Test
 
 class EncoderConfigTest {
     private fun size(width: Int, height: Int, w: String = "", h: String = "") =
-        EncoderConfig.forDisplay(width, height, StreamSettings(width = w, height = h)).let { it.width to it.height }
+        EncoderConfig.forDisplay(width, height, StreamSettings.INITIAL.copy(width = w, height = h)).let { it.width to it.height }
 
     private fun bitrate(mbps: String, fps: Int = 30) =
-        EncoderConfig.forDisplay(1080, 2400, StreamSettings(bitrateMbps = mbps, fps = fps)).bitrate
+        EncoderConfig.forDisplay(1080, 2400, StreamSettings.INITIAL.copy(bitrateMbps = mbps, fps = fps)).bitrate
 
     @Test
     fun automaticSizeScalesTheLongSideTo1920AndAlignsTo16() {
@@ -40,7 +40,7 @@ class EncoderConfigTest {
 
     @Test
     fun automaticBitrateStaysInRange() {
-        assertEquals(2_000_000, EncoderConfig.forDisplay(320, 480).bitrate)
+        assertEquals(2_000_000, EncoderConfig.forDisplay(320, 480, StreamSettings.INITIAL).bitrate)
         assertEquals(7_464_960, bitrate(""))
         assertEquals(12_000_000, bitrate("", fps = 60))
     }
@@ -55,8 +55,17 @@ class EncoderConfigTest {
     }
 
     @Test
+    fun codecComesFromTheSettingsAndDoesNotChangeSizeOrBitrate() {
+        val h264 = EncoderConfig.forDisplay(1080, 2400, StreamSettings.INITIAL)
+        val h265 = EncoderConfig.forDisplay(1080, 2400, StreamSettings.INITIAL.copy(videoCodec = H265Codec))
+
+        assertEquals(H264Codec, h264.codec)
+        assertEquals(h264.copy(codec = H265Codec), h265)
+    }
+
+    @Test
     fun fpsComesFromTheSettings() {
-        assertEquals(30, EncoderConfig.forDisplay(1080, 2400).fps)
-        assertEquals(60, EncoderConfig.forDisplay(1080, 2400, StreamSettings(fps = 60)).fps)
+        assertEquals(30, EncoderConfig.forDisplay(1080, 2400, StreamSettings.INITIAL).fps)
+        assertEquals(60, EncoderConfig.forDisplay(1080, 2400, StreamSettings.INITIAL.copy(fps = 60)).fps)
     }
 }

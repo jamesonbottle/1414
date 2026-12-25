@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AudioConfigTest {
-    private fun bitrate(typed: String) = AudioConfig.from(StreamSettings(audioKbps = typed)).bitrate
+    private fun bitrate(typed: String) = AudioConfig.from(StreamSettings.INITIAL.copy(audioKbps = typed)).bitrate
 
     @Test
     fun emptyIsAutomaticAndTheRestIsClamped() {

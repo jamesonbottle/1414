@@ -10,14 +10,14 @@ import android.os.Handler
 import android.os.Looper
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import io.github.jamesonbottle.screenshare.encode.AudioEncoder
-import io.github.jamesonbottle.screenshare.encode.EncoderConfig
+import io.github.jamesonbottle.screenshare.encode.ChosenEncoder
 import io.github.jamesonbottle.screenshare.encode.ScreenEncoder
 
 // One running capture: projection → virtual display → encoder, and projection → audio record → AAC encoder. Built whole or not at all.
 // Main thread only, except requestKeyframe. Needs a running mediaProjection foreground service.
 class ScreenMirror(
     context: Context,
-    config: EncoderConfig,
+    chosen: ChosenEncoder,
     audio: AudioConfig?,
     resultCode: Int,
     data: Intent,
@@ -39,8 +39,9 @@ class ScreenMirror(
         try {
             projection.registerCallback(callback, main) // required before createVirtualDisplay
             val originUs = System.nanoTime() / 1000 // zero of both streams' timestamps
+            val config = chosen.config
             val created = ScreenEncoder(
-                config,
+                chosen,
                 originUs,
                 onAccessUnit = sink::onAccessUnit,
                 onInfo = sink::onEncoder,

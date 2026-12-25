@@ -2,6 +2,7 @@ package io.github.jamesonbottle.screenshare.protocol
 
 import io.github.jamesonbottle.screenshare.encode.AudioCodec
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import org.json.JSONException
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -9,12 +10,13 @@ import java.security.SecureRandom
 // Limits are the PROTOCOL.md ones; violating them throws IllegalArgumentException.
 class HelloMessage(
     val name: String,
+    val videoCodec: VideoCodec,
     val width: Int,
     val height: Int,
     val fps: Int,
     val input: Boolean,
     val nonce: ByteArray,
-    val audio: AudioConfig? = null, // null = the session has no audio
+    val audio: AudioConfig?, // null = the session has no audio
 ) {
     init {
         require(name.isNotBlank() && name.length <= MAX_NAME_LENGTH && name.none { it.isISOControl() }) {
@@ -31,6 +33,7 @@ class HelloMessage(
     fun toJson(): ByteArray = JSONObject()
         .put("proto", PROTO_VERSION)
         .put("name", name)
+        .put("videoCodec", videoCodec.wireName)
         .put("width", width)
         .put("height", height)
         .put("fps", fps)
@@ -40,7 +43,11 @@ class HelloMessage(
             audio?.let {
                 put(
                     "audio",
-                    JSONObject().put("sampleRate", it.sampleRate).put("channels", it.channels).put("bitrate", it.bitrate).put("codec", it.codec.wireName),
+                    JSONObject()
+                        .put("sampleRate", it.sampleRate)
+                        .put("channels", it.channels)
+                        .put("bitrate", it.bitrate)
+                        .put("codec", it.codec.wireName),
                 )
             }
         }
@@ -48,7 +55,7 @@ class HelloMessage(
         .toByteArray(Charsets.UTF_8)
 
     companion object {
-        const val PROTO_VERSION = 1
+        const val PROTO_VERSION = 2
         const val NONCE_SIZE = 16
         const val MAX_NAME_LENGTH = 64
         const val MAX_DIMENSION = 8192
@@ -56,31 +63,31 @@ class HelloMessage(
 
         fun create(
             name: String,
+            videoCodec: VideoCodec,
             width: Int,
             height: Int,
             fps: Int,
             input: Boolean,
-            audio: AudioConfig? = null,
+            audio: AudioConfig?,
         ): HelloMessage {
             val nonce = ByteArray(NONCE_SIZE).also { SecureRandom().nextBytes(it) }
-            return HelloMessage(name, width, height, fps, input, nonce, audio)
+            return HelloMessage(name, videoCodec, width, height, fps, input, nonce, audio)
         }
 
         fun parse(utf8Json: ByteArray): HelloMessage {
             try {
                 val root = JSONObject(String(utf8Json, Charsets.UTF_8))
                 require(root.int("proto") == PROTO_VERSION) { "unsupported protocol version" }
-                val input = if (root.has("input")) {
-                    root.opt("input") as? Boolean ?: throw IllegalArgumentException("input must be a boolean")
-                } else {
-                    false
-                }
                 return HelloMessage(
                     name = root.string("name"),
+                    videoCodec = requireNotNull(VideoCodec.fromWireName(root.string("videoCodec"))) {
+                        "unsupported video codec"
+                    },
                     width = root.int("width"),
                     height = root.int("height"),
                     fps = root.int("fps"),
-                    input = input,
+                    input = root.opt("input") as? Boolean
+                        ?: throw IllegalArgumentException("input must be a boolean"),
                     nonce = parseNonce(root.string("nonce")),
                     audio = if (root.has("audio")) parseAudio(root.opt("audio")) else null,
                 )
@@ -94,12 +101,7 @@ class HelloMessage(
             val audio = value as? JSONObject ?: throw IllegalArgumentException("audio must be an object")
             require(audio.int("sampleRate") == AudioConfig.SAMPLE_RATE) { "unsupported sample rate" }
             require(audio.int("channels") == AudioConfig.CHANNELS) { "unsupported channel count" }
-            // Absent = AAC.
-            val codec = if (audio.has("codec")) {
-                requireNotNull(AudioCodec.fromWireName(audio.string("codec"))) { "unsupported audio codec" }
-            } else {
-                AudioCodec.AAC
-            }
+            val codec = requireNotNull(AudioCodec.fromWireName(audio.string("codec"))) { "unsupported audio codec" }
             return AudioConfig(audio.int("bitrate"), codec)
         }
 

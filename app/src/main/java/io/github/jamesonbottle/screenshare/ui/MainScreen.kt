@@ -37,6 +37,7 @@ import io.github.jamesonbottle.screenshare.encode.AudioCodec
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
 import io.github.jamesonbottle.screenshare.encode.StreamSettings
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.session.SessionState
 import io.github.jamesonbottle.screenshare.stats.VideoStats
@@ -141,7 +142,12 @@ private fun SettingsSection(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth(),
     )
-    CodecMenu(settings.audioCodec) { onSettings(settings.copy(audioCodec = it)) }
+    ChoiceMenu(R.string.video_codec_choice, settings.videoCodec, VideoCodec.entries, { it.label }) {
+        onSettings(settings.copy(videoCodec = it))
+    }
+    ChoiceMenu(R.string.audio_codec_choice, settings.audioCodec, AudioCodec.entries, { it.label }) {
+        onSettings(settings.copy(audioCodec = it))
+    }
     OutlinedTextField(
         value = settings.audioKbps,
         onValueChange = { text -> onSettings(settings.copy(audioKbps = text.filter { it in '0'..'9' }.take(3))) },
@@ -161,7 +167,14 @@ private fun SettingsSection(
         }
     }
     Text(
-        stringResource(R.string.will_send, config.width, config.height, config.fps, config.bitrate / 1e6),
+        stringResource(
+            R.string.will_send,
+            config.codec.label,
+            config.width,
+            config.height,
+            config.fps,
+            config.bitrate / 1e6,
+        ),
         style = MaterialTheme.typography.bodySmall,
     )
     Text(
@@ -170,19 +183,20 @@ private fun SettingsSection(
     )
 }
 
+// label takes the selected choice's name.
 @Composable
-private fun CodecMenu(selected: AudioCodec, onSelect: (AudioCodec) -> Unit) {
+private fun <T> ChoiceMenu(label: Int, selected: T, choices: List<T>, name: (T) -> String, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.audio_codec_choice, selected.label))
+            Text(stringResource(label, name(selected)))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            AudioCodec.entries.forEach { codec ->
+            choices.forEach { choice ->
                 DropdownMenuItem(
-                    text = { Text(codec.label) },
+                    text = { Text(name(choice)) },
                     onClick = {
-                        onSelect(codec)
+                        onSelect(choice)
                         open = false
                     },
                 )
@@ -213,6 +227,7 @@ private fun StatsSection(stats: VideoStats) {
             Text(stringResource(R.string.stats_no_encoder), style = style)
         } else {
             val kind = stringResource(if (encoder.hardware) R.string.stats_hardware else R.string.stats_software)
+            Text(encoder.stream, style = style)
             Text(stringResource(R.string.stats_encoder, encoder.name, kind), style = style)
             Text(
                 stringResource(
