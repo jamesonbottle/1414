@@ -1,14 +1,15 @@
 package io.github.jamesonbottle.screenshare.capture
 
 import io.github.jamesonbottle.screenshare.encode.EncoderInfo
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import io.github.jamesonbottle.screenshare.protocol.HelloMessage
 
 // What one session needs from screen capture.
 interface CaptureSource {
     fun hello(): HelloMessage
 
-    // Main thread. The sink hears nothing that matters after stop().
-    fun start(sink: CaptureSink): Capture
+    // Main thread. codec = what the PC accepted. The sink hears nothing that matters after stop().
+    fun start(codec: VideoCodec, sink: CaptureSink): Capture
 }
 
 interface CaptureSink {

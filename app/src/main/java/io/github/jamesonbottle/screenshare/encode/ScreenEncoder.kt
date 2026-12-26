@@ -8,36 +8,51 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 
-// H.264 from an input Surface. After the constructor, every codec call happens on the encoder's own
-// thread, so callbacks, keyframe requests and release cannot race. onAccessUnit and onError run there.
+// Video from an input Surface, in the session's codec. After the constructor, every codec call happens on
+// the encoder's own thread, so callbacks, keyframe requests and release cannot race. onAccessUnit and
+// onError run there.
 class ScreenEncoder(
     private val config: EncoderConfig,
+    private val encoding: VideoEncoding,
     originUs: Long,
     onAccessUnit: (ptsUs: Long, accessUnit: ByteArray) -> Unit,
     private val onError: (String) -> Unit,
     private val onInfo: (EncoderInfo) -> Unit,
 ) {
-    private val thread = HandlerThread("ScreenEncoder").apply { start() }
-    private val handler = Handler(thread.looper)
-    private val units = AccessUnits(originUs, onAccessUnit)
-    private val codec = MediaCodec.createEncoderByType(MIME)
+    private val label = encoding.codec.label
+    private val mime = encoding.codec.mime
+    private val units = AccessUnits(originUs, encoding.codec, onAccessUnit)
     private var released = false // encoder thread only
     private var targetBitrate = config.bitrate // set in init, before any callback
 
+    private val thread: HandlerThread
+    private val handler: Handler
+    private val codec: MediaCodec
     val surface: Surface
 
     init {
+        val started = HandlerThread("ScreenEncoder").apply { start() }
+        var created: MediaCodec? = null
         try {
-            codec.setCallback(Output(), handler)
-            val capabilities = codec.codecInfo.getCapabilitiesForType(MIME).videoCapabilities
+            val encoder = encoding.encoderName?.let { MediaCodec.createByCodecName(it) }
+                ?: MediaCodec.createEncoderByType(mime)
+            created = encoder
+            val callbacks = Handler(started.looper)
+            encoder.setCallback(Output(), callbacks)
+            val capabilities = encoder.codecInfo.getCapabilitiesForType(mime).videoCapabilities
             capabilities?.let { targetBitrate = it.bitrateRange.clamp(config.bitrate) }
-            codec.configure(format(config), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            surface = codec.createInputSurface()
+            encoder.configure(format(), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            surface = encoder.createInputSurface()
+            codec = encoder
+            handler = callbacks
+            thread = started
         } catch (e: Exception) {
-            codec.release()
-            thread.quitSafely()
+            // Creating can fail too; neither the codec nor the thread may stay behind.
+            created?.release()
+            started.quitSafely()
+            val advice = if (encoding.codec == VideoCodec.HEVC) ". Choose H.264 and try again" else ""
             throw IllegalStateException(
-                "The encoder refused ${config.width}x${config.height} at ${config.fps} fps",
+                "The $label encoder refused ${config.width}x${config.height} at ${config.fps} fps$advice",
                 e,
             )
         }
@@ -74,13 +89,13 @@ class ScreenEncoder(
                 action()
             } catch (e: IllegalStateException) {
                 // Includes MediaCodec.CodecException.
-                onError("Video encoder failed: ${e.message}")
+                onError("$label encoder failed: ${e.message}")
             }
         }
     }
 
-    private fun format(config: EncoderConfig) =
-        MediaFormat.createVideoFormat(MIME, config.width, config.height).apply {
+    private fun format() =
+        MediaFormat.createVideoFormat(mime, config.width, config.height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, targetBitrate)
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
@@ -93,6 +108,11 @@ class ScreenEncoder(
             setFloat(KEY_MAX_FPS_TO_ENCODER, config.fps.toFloat())
             // A still screen produces no new frames.
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / config.fps * 3)
+            // The PC decodes 8-bit Main only.
+            if (encoding.codec == VideoCodec.HEVC) {
+                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
+                setInteger(MediaFormat.KEY_LEVEL, HevcLevel.of(config.width, config.height, config.fps, targetBitrate))
+            }
         }
 
     private inner class Output : MediaCodec.Callback() {
@@ -104,6 +124,7 @@ class ScreenEncoder(
                 val info = codec.codecInfo
                 onInfo(
                     EncoderInfo(
+                        codec = encoding.codec,
                         name = info.name,
                         hardware = info.isHardwareAccelerated,
                         width = format.getInteger(MediaFormat.KEY_WIDTH, config.width),
@@ -112,7 +133,7 @@ class ScreenEncoder(
                     ),
                 )
             } catch (e: IllegalStateException) {
-                onError("Video encoder failed: ${e.message}")
+                onError("$label encoder failed: ${e.message}")
             }
         }
 
@@ -130,18 +151,16 @@ class ScreenEncoder(
                     keyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0,
                 )
             } catch (e: IllegalStateException) {
-                onError("Video encoder failed: ${e.message}")
+                onError("$label encoder failed: ${e.message}")
             }
         }
 
         override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
-            if (!released) onError("Video encoder failed: ${e.diagnosticInfo}")
+            if (!released) onError("$label encoder failed: ${e.diagnosticInfo}")
         }
     }
 
     private companion object {
-        const val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
-
         // MediaFormat.KEY_MAX_FPS_TO_ENCODER as a literal; codecs that do not know it ignore it.
         const val KEY_MAX_FPS_TO_ENCODER = "max-fps-to-encoder"
     }

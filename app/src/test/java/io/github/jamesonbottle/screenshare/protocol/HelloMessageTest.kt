@@ -137,6 +137,7 @@ class HelloMessageTest {
             "height" to null, "height" to "0", "height" to "8193",
             "fps" to null, "fps" to "0", "fps" to "121",
             "input" to "1", "input" to "null", "input" to "\"true\"",
+            "hevc" to "1", "hevc" to "null", "hevc" to "\"true\"",
             "nonce" to null, "nonce" to "\"\"", "nonce" to "\"0001\"",
             "nonce" to "\"${nonceHex}00\"",
             "nonce" to "\"zz${nonceHex.substring(2)}\"",
@@ -191,5 +192,15 @@ class HelloMessageTest {
         assertEquals(opus, HelloMessage.parse(sent.toJson()).audio)
         val unnamed = String(sent.toJson()).replace(Regex(",\\s*\"codec\":\"opus\"|\"codec\":\"opus\"\\s*,"), "")
         assertEquals(AudioCodec.AAC, HelloMessage.parse(unnamed.toByteArray()).audio?.codec)
+    }
+
+    @Test
+    fun hevcIsWrittenOnlyWhenOffered() {
+        val plain = HelloMessage("Pixel 9", 1920, 1080, 30, false, nonceBytes)
+        val offer = HelloMessage("Pixel 9", 1920, 1080, 30, false, nonceBytes, hevc = true)
+
+        assertFalse(JSONObject(String(plain.toJson(), Charsets.UTF_8)).has("hevc"))
+        assertFalse(HelloMessage.parse(plain.toJson()).hevc)
+        assertTrue(HelloMessage.parse(offer.toJson()).hevc)
     }
 }

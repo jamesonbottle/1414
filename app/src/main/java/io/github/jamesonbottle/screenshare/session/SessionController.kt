@@ -4,6 +4,7 @@ import io.github.jamesonbottle.screenshare.capture.Capture
 import io.github.jamesonbottle.screenshare.capture.CaptureSink
 import io.github.jamesonbottle.screenshare.capture.CaptureSource
 import io.github.jamesonbottle.screenshare.encode.EncoderInfo
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import io.github.jamesonbottle.screenshare.input.InputSink
 import io.github.jamesonbottle.screenshare.net.PlainConnector
 import io.github.jamesonbottle.screenshare.net.StreamSender
@@ -136,11 +137,11 @@ class SessionController(
             if (cert == null) SessionState.WaitingForAllow
             else SessionState.ConfirmCode(PairingCode.compute(cert, hello.nonce)),
         )
-        if (!sender.awaitDecision()) return SessionState.Error("The PC declined the connection")
+        val codec = sender.awaitDecision() ?: return SessionState.Error("The PC declined the connection")
         show(session, SessionState.Streaming(encrypted))
         val inputAllowed = encrypted && hello.input
         if (inputAllowed && current === session) input?.setFrame(hello.width, hello.height)
-        return send(session, sender, source, inputAllowed)
+        return send(session, sender, source, codec, inputAllowed)
     }
 
     // Captures and sends until the PC leaves, the capture ends or stop() is called.
@@ -148,12 +149,13 @@ class SessionController(
         session: Session,
         sender: StreamSender,
         source: CaptureSource,
+        codec: VideoCodec,
         inputAllowed: Boolean,
     ): SessionState {
         if (session.stopped) return SessionState.Idle
         val ended = CompletableDeferred<String?>()
         val encoder = MutableStateFlow<EncoderInfo?>(null) // set on the encoder thread
-        val capture = source.start(object : CaptureSink {
+        val capture = source.start(codec, object : CaptureSink {
             override fun onAccessUnit(ptsUs: Long, accessUnit: ByteArray) {
                 if (sender.offerVideo(ptsUs, accessUnit) == VideoOffer.BROKE_CHAIN) session.capture?.requestKeyframe()
             }

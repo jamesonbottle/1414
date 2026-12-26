@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 data class EncoderConfig(val width: Int, val height: Int, val fps: Int, val bitrate: Int) {
     companion object {
         private const val AUTO_LONG_SIDE = 1920
-        private const val AUTO_ALIGNMENT = 16 // accepted by every hardware H.264 encoder
+        private const val AUTO_ALIGNMENT = 16 // accepted by every hardware H.264 encoder; an HEVC encoder is asked first
         private const val MIN_SIDE = 144
         private const val MAX_SIDE = 4096
         private const val BITS_PER_PIXEL = 0.15
@@ -38,7 +38,7 @@ data class EncoderConfig(val width: Int, val height: Int, val fps: Int, val bitr
             val smallest = MIN_SIDE.toDouble() / minOf(displayWidth, displayHeight)
             val largest = MAX_SIDE.toDouble() / maxOf(displayWidth, displayHeight)
             val scale = wanted.coerceAtLeast(smallest).coerceAtMost(largest)
-            // H.264 4:2:0 needs even sides.
+            // 4:2:0 video needs even sides.
             fun side(pixels: Int) = (pixels * scale).roundToInt() / 2 * 2
             return side(displayWidth) to side(displayHeight)
         }

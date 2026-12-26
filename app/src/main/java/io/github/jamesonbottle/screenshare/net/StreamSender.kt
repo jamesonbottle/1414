@@ -1,5 +1,6 @@
 package io.github.jamesonbottle.screenshare.net
 
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import io.github.jamesonbottle.screenshare.protocol.FrameCodec
 import io.github.jamesonbottle.screenshare.protocol.FrameType
 import io.github.jamesonbottle.screenshare.protocol.HelloMessage
@@ -24,6 +25,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 
 private const val PTS_SIZE = 8L
+private const val ACCEPT_HEVC: Byte = 1
 private const val AUDIO_CAPACITY = 16 // about a third of a second; older audio is not worth sending
 
 // One connection, phone side. The owner closes the socket; that also ends any blocked read or write.
@@ -39,6 +41,7 @@ class StreamSender(
     private val video = VideoQueue(capacity)
     private val audio = Channel<ByteArray>(AUDIO_CAPACITY, BufferOverflow.DROP_OLDEST)
     private var byeSent = false // guarded by writeLock
+    @Volatile private var offeredHevc = false
     private val offered = AtomicLong()
     private val sent = AtomicLong()
     private val sentBytes = AtomicLong()
@@ -51,17 +54,25 @@ class StreamSender(
     )
 
     suspend fun sendHello(hello: HelloMessage): Unit = withContext(io) {
+        offeredHevc = hello.hevc
         write(FrameType.HELLO, hello.toJson())
     }
 
-    // true = Accept; false = Reject or Bye.
-    suspend fun awaitDecision(): Boolean = withContext(io) {
+    // The codec the PC accepted; null = Reject or Bye. Video offered afterwards is read as that codec.
+    suspend fun awaitDecision(): VideoCodec? = withContext(io) {
         val frame = FrameCodec.read(input) ?: throw EOFException("The PC closed the connection")
         when (frame.type) {
-            FrameType.ACCEPT -> true
-            FrameType.REJECT, FrameType.BYE -> false
+            FrameType.ACCEPT -> accepted(frame.payload).also(video::use)
+            FrameType.REJECT, FrameType.BYE -> null
             else -> throw ProtocolException("Unexpected frame ${frame.type} before Accept")
         }
+    }
+
+    // Accept: empty = H.264; the byte 01 = HEVC, allowed only if Hello offered it.
+    private fun accepted(payload: ByteArray): VideoCodec = when {
+        payload.isEmpty() -> VideoCodec.H264
+        offeredHevc && payload.size == 1 && payload[0] == ACCEPT_HEVC -> VideoCodec.HEVC
+        else -> throw ProtocolException("The PC accepted with a codec that was not offered")
     }
 
     // Writes queued audio and video and reads the PC until it sends Bye or closes. Call after Accept.

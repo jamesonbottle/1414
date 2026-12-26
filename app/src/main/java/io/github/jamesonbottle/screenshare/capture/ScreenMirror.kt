@@ -12,12 +12,14 @@ import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import io.github.jamesonbottle.screenshare.encode.AudioEncoder
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
 import io.github.jamesonbottle.screenshare.encode.ScreenEncoder
+import io.github.jamesonbottle.screenshare.encode.VideoEncoding
 
 // One running capture: projection → virtual display → encoder, and projection → audio record → AAC encoder. Built whole or not at all.
 // Main thread only, except requestKeyframe. Needs a running mediaProjection foreground service.
 class ScreenMirror(
     context: Context,
     config: EncoderConfig,
+    video: VideoEncoding,
     audio: AudioConfig?,
     resultCode: Int,
     data: Intent,
@@ -41,6 +43,7 @@ class ScreenMirror(
             val originUs = System.nanoTime() / 1000 // zero of both streams' timestamps
             val created = ScreenEncoder(
                 config,
+                video,
                 originUs,
                 onAccessUnit = sink::onAccessUnit,
                 onInfo = sink::onEncoder,

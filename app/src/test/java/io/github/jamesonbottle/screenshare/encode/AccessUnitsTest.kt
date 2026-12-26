@@ -44,4 +44,20 @@ class AccessUnitsTest {
 
         assertEquals(0, sent.size)
     }
+
+    @Test
+    fun hevcParameterSetsGoBehindTheDelimiter() {
+        val units = AccessUnits(0, VideoCodec.HEVC) { pts, data -> sent += pts to data }
+        val config = byteArrayOf(0, 0, 0, 1, 0x40, 1, 0, 0, 0, 1, 0x42, 1, 0, 0, 0, 1, 0x44, 1)
+        val delimiter = byteArrayOf(0, 0, 0, 1, 0x46, 1)
+        val keyframe = byteArrayOf(0, 0, 0, 1, 0x26, 1)
+        units.add(config, 0, codecConfig = true, keyframe = false)
+        units.add(delimiter + keyframe, 1, codecConfig = false, keyframe = true)
+        units.add(keyframe, 2, codecConfig = false, keyframe = true)
+        units.add(config + keyframe, 3, codecConfig = false, keyframe = true)
+
+        assertArrayEquals(delimiter + config + keyframe, sent[0].second)
+        assertArrayEquals(config + keyframe, sent[1].second)
+        assertArrayEquals(config + keyframe, sent[2].second)
+    }
 }

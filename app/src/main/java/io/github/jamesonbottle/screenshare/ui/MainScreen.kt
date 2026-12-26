@@ -37,6 +37,7 @@ import io.github.jamesonbottle.screenshare.encode.AudioCodec
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
 import io.github.jamesonbottle.screenshare.encode.StreamSettings
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import io.github.jamesonbottle.screenshare.net.FoundPc
 import io.github.jamesonbottle.screenshare.session.SessionState
 import io.github.jamesonbottle.screenshare.stats.VideoStats
@@ -56,6 +57,7 @@ fun MainScreen(
     onCancelUnencrypted: () -> Unit,
     settings: StreamSettings,
     config: EncoderConfig,
+    hevcAvailable: Boolean,
     onSettings: (StreamSettings) -> Unit,
 ) {
     Column(
@@ -79,7 +81,7 @@ fun MainScreen(
                     Text(stringResource(R.string.encrypted_switch))
                     Switch(checked = encrypted, onCheckedChange = onEncrypted)
                 }
-                SettingsSection(settings, config, onSettings)
+                SettingsSection(settings, config, hevcAvailable, onSettings)
                 if (state is SessionState.Error) {
                     Text(state.message, color = MaterialTheme.colorScheme.error)
                 }
@@ -120,6 +122,7 @@ fun MainScreen(
 private fun SettingsSection(
     settings: StreamSettings,
     config: EncoderConfig,
+    hevcAvailable: Boolean,
     onSettings: (StreamSettings) -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -141,7 +144,24 @@ private fun SettingsSection(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth(),
     )
-    CodecMenu(settings.audioCodec) { onSettings(settings.copy(audioCodec = it)) }
+    CodecMenu(
+        title = R.string.video_codec_choice,
+        choices = VideoCodec.entries,
+        selected = settings.videoCodec,
+        label = { it.label },
+        enabled = { it != VideoCodec.HEVC || hevcAvailable },
+        onSelect = { onSettings(settings.copy(videoCodec = it)) },
+    )
+    if (!hevcAvailable) {
+        Text(stringResource(R.string.hevc_unavailable), style = MaterialTheme.typography.bodySmall)
+    }
+    CodecMenu(
+        title = R.string.audio_codec_choice,
+        choices = AudioCodec.entries,
+        selected = settings.audioCodec,
+        label = { it.label },
+        onSelect = { onSettings(settings.copy(audioCodec = it)) },
+    )
     OutlinedTextField(
         value = settings.audioKbps,
         onValueChange = { text -> onSettings(settings.copy(audioKbps = text.filter { it in '0'..'9' }.take(3))) },
@@ -160,8 +180,16 @@ private fun SettingsSection(
             ) { Text(stringResource(R.string.fps_choice, fps)) }
         }
     }
+    val offersHevc = settings.videoCodec == VideoCodec.HEVC && hevcAvailable
     Text(
-        stringResource(R.string.will_send, config.width, config.height, config.fps, config.bitrate / 1e6),
+        stringResource(
+            R.string.will_send,
+            config.width,
+            config.height,
+            config.fps,
+            config.bitrate / 1e6,
+            if (offersHevc) stringResource(R.string.will_send_hevc) else VideoCodec.H264.label,
+        ),
         style = MaterialTheme.typography.bodySmall,
     )
     Text(
@@ -171,18 +199,26 @@ private fun SettingsSection(
 }
 
 @Composable
-private fun CodecMenu(selected: AudioCodec, onSelect: (AudioCodec) -> Unit) {
+private fun <T> CodecMenu(
+    title: Int,
+    choices: List<T>,
+    selected: T,
+    label: (T) -> String,
+    enabled: (T) -> Boolean = { true },
+    onSelect: (T) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.audio_codec_choice, selected.label))
+            Text(stringResource(title, label(selected)))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            AudioCodec.entries.forEach { codec ->
+            choices.forEach { choice ->
                 DropdownMenuItem(
-                    text = { Text(codec.label) },
+                    text = { Text(label(choice)) },
+                    enabled = enabled(choice),
                     onClick = {
-                        onSelect(codec)
+                        onSelect(choice)
                         open = false
                     },
                 )
@@ -213,7 +249,7 @@ private fun StatsSection(stats: VideoStats) {
             Text(stringResource(R.string.stats_no_encoder), style = style)
         } else {
             val kind = stringResource(if (encoder.hardware) R.string.stats_hardware else R.string.stats_software)
-            Text(stringResource(R.string.stats_encoder, encoder.name, kind), style = style)
+            Text(stringResource(R.string.stats_encoder, encoder.codec.label, encoder.name, kind), style = style)
             Text(
                 stringResource(
                     R.string.stats_picture,

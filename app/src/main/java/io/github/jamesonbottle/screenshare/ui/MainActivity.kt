@@ -46,9 +46,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val bounds = windowManager.maximumWindowMetrics.bounds
+                val config = EncoderConfig.forDisplay(bounds.width(), bounds.height(), viewModel.settings)
                 MainScreen(
                     settings = viewModel.settings,
-                    config = EncoderConfig.forDisplay(bounds.width(), bounds.height(), viewModel.settings),
+                    config = config,
+                    hevcAvailable = viewModel.hevcAvailable(config),
                     onSettings = viewModel::change,
                     state = state,
                     stats = stats,

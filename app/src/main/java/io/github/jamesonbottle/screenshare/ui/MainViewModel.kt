@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.jamesonbottle.screenshare.App
+import io.github.jamesonbottle.screenshare.encode.EncoderConfig
+import io.github.jamesonbottle.screenshare.encode.HevcEncoderLookup
 import io.github.jamesonbottle.screenshare.encode.SettingsStore
 import io.github.jamesonbottle.screenshare.encode.StreamSettings
 import io.github.jamesonbottle.screenshare.net.FoundPc
@@ -42,6 +44,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settings = new
         store.save(new)
     }
+
+    // Whether this phone can offer HEVC for what it would send now.
+    fun hevcAvailable(config: EncoderConfig): Boolean =
+        HevcEncoderLookup.find(config.width, config.height, config.fps) != null
 
     val state = controller.state
     val stats = controller.stats

@@ -13,8 +13,9 @@ class SettingsStore(context: Context) {
             height = preferences.getString(HEIGHT, null) ?: defaults.height,
             bitrateMbps = preferences.getString(BITRATE, null) ?: defaults.bitrateMbps,
             fps = preferences.getInt(FPS, defaults.fps).takeIf { it in StreamSettings.FPS_CHOICES } ?: defaults.fps,
-            audioKbps = preferences.getString(AUDIO, null) ?: defaults.audioKbps,
-            audioCodec = AudioCodec.fromWireName(preferences.getString(CODEC, null)) ?: defaults.audioCodec,
+            audioKbps = preferences.getString(AUDIO_BITRATE, null) ?: defaults.audioKbps,
+            audioCodec = AudioCodec.fromWireName(preferences.getString(AUDIO_CODEC, null)) ?: defaults.audioCodec,
+            videoCodec = VideoCodec.fromName(preferences.getString(VIDEO_CODEC, null)) ?: defaults.videoCodec,
         )
     }
 
@@ -24,8 +25,9 @@ class SettingsStore(context: Context) {
             .putString(HEIGHT, settings.height)
             .putString(BITRATE, settings.bitrateMbps)
             .putInt(FPS, settings.fps)
-            .putString(AUDIO, settings.audioKbps)
-            .putString(CODEC, settings.audioCodec.wireName)
+            .putString(AUDIO_BITRATE, settings.audioKbps)
+            .putString(AUDIO_CODEC, settings.audioCodec.wireName)
+            .putString(VIDEO_CODEC, settings.videoCodec.name)
             .apply()
     }
 
@@ -34,7 +36,8 @@ class SettingsStore(context: Context) {
         const val HEIGHT = "height"
         const val BITRATE = "bitrate_mbps"
         const val FPS = "fps"
-        const val AUDIO = "audio_kbps"
-        const val CODEC = "audio_codec"
+        const val AUDIO_BITRATE = "audio_kbps"
+        const val AUDIO_CODEC = "audio_codec"
+        const val VIDEO_CODEC = "video_codec"
     }
 }

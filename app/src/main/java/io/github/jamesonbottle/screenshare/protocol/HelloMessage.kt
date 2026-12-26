@@ -15,6 +15,7 @@ class HelloMessage(
     val input: Boolean,
     val nonce: ByteArray,
     val audio: AudioConfig? = null, // null = the session has no audio
+    val hevc: Boolean = false, // the phone wants HEVC and can encode it at this size and fps
 ) {
     init {
         require(name.isNotBlank() && name.length <= MAX_NAME_LENGTH && name.none { it.isISOControl() }) {
@@ -37,6 +38,8 @@ class HelloMessage(
         .put("input", input)
         .put("nonce", nonce.joinToString("") { "%02x".format(it) })
         .apply {
+            // Left out when false, so an H.264 Hello is what it always was.
+            if (hevc) put("hevc", true)
             audio?.let {
                 put(
                     "audio",
@@ -61,20 +64,17 @@ class HelloMessage(
             fps: Int,
             input: Boolean,
             audio: AudioConfig? = null,
+            hevc: Boolean = false,
         ): HelloMessage {
             val nonce = ByteArray(NONCE_SIZE).also { SecureRandom().nextBytes(it) }
-            return HelloMessage(name, width, height, fps, input, nonce, audio)
+            return HelloMessage(name, width, height, fps, input, nonce, audio, hevc)
         }
 
         fun parse(utf8Json: ByteArray): HelloMessage {
             try {
                 val root = JSONObject(String(utf8Json, Charsets.UTF_8))
                 require(root.int("proto") == PROTO_VERSION) { "unsupported protocol version" }
-                val input = if (root.has("input")) {
-                    root.opt("input") as? Boolean ?: throw IllegalArgumentException("input must be a boolean")
-                } else {
-                    false
-                }
+                val input = root.flag("input")
                 return HelloMessage(
                     name = root.string("name"),
                     width = root.int("width"),
@@ -83,6 +83,7 @@ class HelloMessage(
                     input = input,
                     nonce = parseNonce(root.string("nonce")),
                     audio = if (root.has("audio")) parseAudio(root.opt("audio")) else null,
+                    hevc = root.flag("hevc"),
                 )
             } catch (e: JSONException) {
                 throw IllegalArgumentException("Hello is not valid JSON", e)
@@ -107,6 +108,10 @@ class HelloMessage(
         // getString(5) = "5") and the protocol does not; the PC rejects both.
         private fun JSONObject.int(key: String): Int =
             opt(key) as? Int ?: throw IllegalArgumentException("$key must be an integer")
+
+        // Optional; absent = false.
+        private fun JSONObject.flag(key: String): Boolean =
+            if (has(key)) opt(key) as? Boolean ?: throw IllegalArgumentException("$key must be a boolean") else false
 
         private fun JSONObject.string(key: String): String =
             opt(key) as? String ?: throw IllegalArgumentException("$key must be a string")

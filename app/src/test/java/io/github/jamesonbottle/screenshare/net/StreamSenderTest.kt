@@ -1,13 +1,15 @@
 package io.github.jamesonbottle.screenshare.net
 
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
 import io.github.jamesonbottle.screenshare.protocol.FrameCodec
 import io.github.jamesonbottle.screenshare.protocol.FrameType
+import io.github.jamesonbottle.screenshare.protocol.HelloMessage
 import io.github.jamesonbottle.screenshare.protocol.InputMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -126,9 +128,9 @@ class StreamSenderTest {
 
     @Test
     fun decision() = runBlocking {
-        assertTrue(sender(frames(FrameType.ACCEPT)).awaitDecision())
-        assertFalse(sender(frames(FrameType.REJECT)).awaitDecision())
-        assertFalse(sender(frames(FrameType.BYE)).awaitDecision())
+        assertEquals(VideoCodec.H264, sender(frames(FrameType.ACCEPT)).awaitDecision())
+        assertNull(sender(frames(FrameType.REJECT)).awaitDecision())
+        assertNull(sender(frames(FrameType.BYE)).awaitDecision())
         assertThrows(EOFException::class.java) { runBlocking { sender().awaitDecision() } }
         assertThrows(ProtocolException::class.java) {
             runBlocking { sender(frames(FrameType.VIDEO)).awaitDecision() }
@@ -160,5 +162,34 @@ class StreamSenderTest {
             runBlocking { sender(frames(FrameType.POINTER)).run(onKeyframeRequest = {}) }
         }
         Unit
+    }
+
+    // A sender that has sent its Hello and gets Accept with this payload.
+    private fun offered(hevc: Boolean, payload: ByteArray): StreamSender {
+        val accept = ByteArrayOutputStream()
+        FrameCodec.write(DataOutputStream(accept), FrameType.ACCEPT, payload)
+        val sender = sender(accept.toByteArray())
+        runBlocking { sender.sendHello(HelloMessage.create("Pixel 9", 1920, 1080, 30, false, hevc = hevc)) }
+        return sender
+    }
+
+    @Test
+    fun acceptNamesTheCodec() = runBlocking {
+        assertEquals(VideoCodec.H264, offered(true, ByteArray(0)).awaitDecision())
+        assertEquals(VideoCodec.HEVC, offered(true, byteArrayOf(1)).awaitDecision())
+        for ((hevc, payload) in listOf(false to byteArrayOf(1), true to byteArrayOf(2), true to byteArrayOf(1, 1))) {
+            assertThrows(ProtocolException::class.java) { runBlocking { offered(hevc, payload).awaitDecision() } }
+        }
+        Unit
+    }
+
+    @Test
+    fun anHevcSessionStartsAtAnHevcKeyframe() = runBlocking {
+        val sender = offered(true, byteArrayOf(1))
+        sender.awaitDecision()
+
+        assertEquals(VideoOffer.BROKE_CHAIN, sender.offerVideo(0, idr)) // H.264 bytes are no HEVC keyframe
+        assertEquals(VideoOffer.DROPPED, sender.offerVideo(1, byteArrayOf(0, 0, 0, 1, 0x02, 1)))
+        assertEquals(VideoOffer.QUEUED, sender.offerVideo(2, byteArrayOf(0, 0, 0, 1, 0x26, 1)))
     }
 }

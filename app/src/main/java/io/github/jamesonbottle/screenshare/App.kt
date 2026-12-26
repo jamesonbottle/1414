@@ -12,6 +12,9 @@ import io.github.jamesonbottle.screenshare.capture.CaptureSource
 import io.github.jamesonbottle.screenshare.capture.ScreenCaptureService
 import io.github.jamesonbottle.screenshare.encode.AudioConfig
 import io.github.jamesonbottle.screenshare.encode.EncoderConfig
+import io.github.jamesonbottle.screenshare.encode.HevcEncoderLookup
+import io.github.jamesonbottle.screenshare.encode.VideoCodec
+import io.github.jamesonbottle.screenshare.encode.VideoEncoding
 import io.github.jamesonbottle.screenshare.encode.StreamSettings
 import io.github.jamesonbottle.screenshare.input.InputService
 import io.github.jamesonbottle.screenshare.input.TouchInjector
@@ -31,15 +34,31 @@ class App : Application() {
         val mayRecord = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val audio = if (mayRecord) AudioConfig.from(settings) else null
         return object : CaptureSource {
+            // The HEVC encoder that was offered; null = only H.264 was.
+            private var hevcEncoder: String? = null
+
             override fun hello(): HelloMessage {
                 val name = Build.MODEL.filterNot { it.isISOControl() }
                     .take(HelloMessage.MAX_NAME_LENGTH)
                     .ifBlank { "Android phone" }
-                return HelloMessage.create(name, config.width, config.height, config.fps, input = allowInput && InputService.instance != null, audio = audio)
+                // One size and fps serve both codecs: the PC may still answer H.264.
+                hevcEncoder = if (settings.videoCodec == VideoCodec.HEVC) {
+                    HevcEncoderLookup.find(config.width, config.height, config.fps)
+                } else {
+                    null
+                }
+                return HelloMessage.create(
+                    name, config.width, config.height, config.fps,
+                    input = allowInput && InputService.instance != null,
+                    audio = audio,
+                    hevc = hevcEncoder != null,
+                )
             }
 
-            override fun start(sink: CaptureSink): Capture =
-                ScreenCaptureService.start(this@App, config, audio, resultCode, data, sink)
+            override fun start(codec: VideoCodec, sink: CaptureSink): Capture {
+                val video = VideoEncoding(codec, if (codec == VideoCodec.HEVC) hevcEncoder else null)
+                return ScreenCaptureService.start(this@App, config, video, audio, resultCode, data, sink)
+            }
         }
     }
 }
