@@ -24,50 +24,54 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
   - Inject - AccessibilityService input method (flagInputMethodEditor, InputConnection commitText and sendKeyEvent, API 33+) rather than a separate keyboard app; verify on device; PC side is 1313 M13
 - M14 Constant frame rate and bitrate switches - dropped (user choice 2026-12-22, current behavior is fine): no native MediaCodec setting holds either on a still screen; frame repeats are limited, CBR does not pad
 - [x] M15 Opus audio - codec dropdown (AAC default), saved; MediaCodec Opus encoder, 20 ms packets, Hello `audio.codec`; not checked on devices; PC side is 1313 M15
-- [ ] M16 HEVC video (plan only) - video codec dropdown, H.264 default, HEVC opt-in; PC side is 1313 M16
-  - Order - last, on top of the working app: after the open device checks and M13
-  - Unchanged - with HEVC not chosen, both apps send the same bytes as today
-  - Protocol - Hello optional `hevc` (bool, absent = false: phone wants HEVC and can encode it at this size and fps); Accept payload empty = H.264, one byte 01 = HEVC, 01 only if `hevc` was true; any other payload = protocol error; `proto` stays 1; a Video frame stays one access unit, HEVC with VPS, SPS and PPS before every keyframe; change both PROTOCOL.md copies
-  - Old and new apps - old PC ignores `hevc` and sends an empty Accept; old phone never sends `hevc`; both pairs stream H.264
-  - Setting - StreamSettings.videoCodec, saved by SettingsStore; dropdown like the audio one; HEVC unavailable without a hardware HEVC encoder
-  - Offer - `hevc` true only if HEVC is chosen and a hardware encoder takes this size and fps (MediaCodecList, isHardwareAccelerated, areSizeAndRateSupported, CBR supported); otherwise H.264
-  - Encoder - HEVC encoding is not on every phone, and the AOSP software encoder stops at 512x512: create the checked one by name (createByCodecName), never by type; same settings and bitrate as H.264; a configure failure ends the session with a message that names HEVC (the existing one names no codec, and the next try would offer HEVC again)
-  - Codec path - StreamSender.awaitDecision returns the codec (null = declined) instead of Boolean; SessionController passes it to CaptureSource.start → ScreenCaptureService → CaptureTicket → ScreenMirror → ScreenEncoder
-  - NAL - new encode/NalUnits.kt replaces VideoQueue.isIdr and AccessUnits.hasSps; HEVC type = (byte >> 1) & 0x3F, keyframe = 16 to 21, parameter sets = 32 to 34; the H.264 check never matches HEVC, so nothing would be sent, without an error
-  - VideoQueue - built before the codec is known: set it after Accept, before the first offer
-  - Rewrite list - every part HEVC can touch, from a code read at abfa167; per the Rewrite rule each is redesigned for two codecs, not patched; recheck after M13, which changes the session code first
-    - encode/VideoCodec.kt - new, as AudioCodec.kt
-    - encode/NalUnits.kt - new; the codec is passed in, never guessed from the bytes: H.264 slice 0x41 reads as HEVC VPS (32) and 0x21 as a HEVC keyframe (16)
-    - encode/HevcEncoderLookup.kt - new: the MediaCodecList query, returns the encoder name or null; kept out of unit-tested code (android.jar stubs throw); asked once per size and fps, not on every recomposition
-    - protocol/HelloMessage.kt - `hevc` in the constructor, create and parse; toJson writes it only when true (`input` is always written, so do not copy that)
-    - App.kt - hello() decides the offer and keeps the encoder name for start; the size is fixed before the codec is known and the PC may answer H.264, so one size and fps must serve both (bitrate is not in Hello)
-    - encode/EncoderConfig.kt - 16-pixel automatic alignment and even typed sides were chosen for H.264; a size the HEVC encoder refuses means H.264, visible only in the stats
+- [ ] M16 HEVC video (plan only) - H.265 opt-in; H.264 default and fallback; PC side is 1313 M16
+  - Order - after open device checks and M13; recheck lists then
+  - Method - new behaviour written from 0; each file under Rewrite is replaced whole (new design, old deleted), never patched
+  - Scope - no whole-program rewrite; Rewrite covers about 1,500 of 2,600 source lines
+  - Invariant - HEVC not chosen = same bytes on the wire as today
+  - Wire (both PROTOCOL.md copies)
+    - Hello `hevc` - optional bool, absent = false; true = phone wants HEVC and can encode it at this size and fps
+    - Accept - empty = H.264; `01` = HEVC, only if `hevc`; else protocol error
+    - Video - one access unit per frame; HEVC: VPS, SPS, PPS before every keyframe
+    - `proto` 1; old app with new = H.264
+  - NAL
+    - HEVC type `(b >> 1) & 0x3F`; keyframe 16-21 (includes CRA); VPS, SPS, PPS 32-34; AUD 35
+    - Codec passed in, never sniffed (H.264 `41` reads as HEVC VPS, `21` as keyframe)
+    - H.264 checks never match HEVC: nothing sent, no error
+  - New
+    - encode/VideoCodec.kt - H264, HEVC: label, MIME
+    - encode/NalUnits.kt - only NAL reader; keyframe and parameter sets per codec
+    - encode/HevcEncoderLookup.kt - hardware encoder name for size and fps, or null (MediaCodecList, isHardwareAccelerated, areSizeAndRateSupported, CBR); not in unit-tested code (android.jar stubs throw); cached per size and fps
+  - Rewrite, encoding
+    - encode/ScreenEncoder.kt - takes codec and encoder name; HEVC by createByCodecName, never by type (software encoder stops at 512x512); 8-bit Main (KEY_PROFILE with KEY_LEVEL); configure error names HEVC; no thread leak on a failed create (today's defect)
+      - Keep - codec calls on own thread, CBR, no B-frames, keyframe every 1 s, prepended headers, max-fps-to-encoder, repeated still frames; H.264 keeps createEncoderByType and today's keys
+    - encode/AccessUnits.kt - HEVC: keyframe without VPS gets the codec config in front, after AUD if present
+      - Keep - pts from the shared zero
+    - encode/EncoderInfo.kt - codec
+    - encode/StreamSettings.kt, encode/SettingsStore.kt - `videoCodec`, default and unknown = H.264; constant `CODEC` → `AUDIO_CODEC`, stored key unchanged
+  - Rewrite, session
+    - protocol/HelloMessage.kt - `hevc`, written only when true (`input` is always written: do not copy)
+    - App.kt - offers HEVC if chosen and the lookup finds an encoder; keeps its name; one size and fps for both codecs (PC may answer H.264)
+    - net/StreamSender.kt - awaitDecision returns the codec, null = declined; Accept empty, or `01` only if offered
+      - Keep - audio before video, nothing after Bye, link error closes and is thrown, serialized writes
+    - net/VideoQueue.kt - codec set after Accept on the IO thread, before the encoder thread starts; default H.264
+      - Keep - starts at a keyframe, drops to the next one, reports the first drop, never blocks
+    - session/SessionController.kt - passes the codec from awaitDecision to CaptureSource.start
+      - Keep - stale session publishes nothing, input only with TLS and Hello `input`, touch released on end
     - capture/Capture.kt, CaptureTicket.kt, ScreenCaptureService.kt, ScreenMirror.kt - carry codec and encoder name
-    - net/StreamSender.kt - keep what Hello offered; awaitDecision ignores the Accept payload today: allow empty, or 01 only if offered; VideoQueue is built in the constructor, so rebuild that: default H.264 (tests send without Accept), set on the IO thread before capture starts the encoder thread
-    - net/VideoQueue.kt - isIdr (NAL 5) moves to NalUnits
-    - session/SessionController.kt - takes the codec from awaitDecision and hands it to CaptureSource.start
-    - encode/ScreenEncoder.kt - MIME is a constant used for create, capabilities and format; the codec is created in a field initializer outside the try, so a throw leaks the encoder thread, likelier with createByCodecName; 8-bit Main only (KEY_PROFILE needs KEY_LEVEL too); H.264 keeps createEncoderByType and today's keys
-    - encode/AccessUnits.kt - hasSps looks for NAL 7; HEVC: a keyframe without VPS gets the whole codec config in front, after an access unit delimiter (35) if there is one
-    - encode/EncoderInfo.kt - add the codec
-    - encode/StreamSettings.kt, SettingsStore.kt - videoCodec, default H.264, unknown stored value = H.264
-    - ui/MainScreen.kt - CodecMenu takes only AudioCodec; HEVC entry disabled when unavailable; the "Will send" line says which codec is offered
-    - ui/MainActivity.kt, ui/MainViewModel.kt - give MainScreen the availability for the current size and fps
-    - res/values/strings.xml - stats_no_encoder and stats_encoder say H.264; new video codec strings
-    - docs/PROTOCOL.md (both copies) - frame table (Accept payload, Video), Hello JSON, Session flow step 3, Video format
-    - README.md - "encodes H.264 and AAC"
-    - CLAUDE.md - Pipeline, Decisions, Files, Gotchas say H.264 or IDR
-  - Also hardcoded - found by a whole-repo search for H.264, AVC, NAL types and IDR; adds to the Rewrite list
-    - net/VideoQueue.kt - `waitingForIdr` and the comments say "IDR"; use "keyframe" (HEVC keyframes include CRA)
-    - encode/ScreenEncoder.kt, AccessUnits.kt, EncoderConfig.kt - comments say H.264, or SPS and PPS without VPS
-    - encode/SettingsStore.kt - `CODEC = "audio_codec"` assumes one codec choice: rename to AUDIO_CODEC, keep the stored key, add "video_codec"
-    - encode/EncoderConfig.kt - BITS_PER_PIXEL 0.15 and the automatic 2-12 Mbit/s were chosen for H.264; kept, so HEVC sends as much data and should look better (check on device); for less traffic instead, pick the bitrate per codec (no protocol change; EncoderConfigTest and the "Will send" line follow)
-    - H.264 test bytes (0x67, 0x65, 0x41) in AccessUnitsTest and StreamSenderTest - stay as the H.264 cases, HEVC cases go beside them
-    - Numbers not tied to a codec - long side 1920, sides 144 to 4096, 1 to 50 Mbit/s, queues of 30 video and 16 audio frames, keyframe every 1 s
-  - No change found - FrameCodec, FrameType, Frame, InputMessage, PairingCode, input/*, AudioCodec, AudioConfig, AudioEncoder, Adts, PlaybackRecord, CaptureNotification, ProjectionConsent, SenderCounters, VideoStats, SessionState, TlsConnector, PlainConnector, PcDiscovery, ReachablePcs, Permissions, AndroidManifest.xml, Gradle files, ci.yml
-  - Size limits - Microsoft lists 48x48 to 4096x2304 for both the H.264 and the HEVC decoder on the PC; a video taller than 2304 (typed size) is unchecked for either
-  - Tests - HEVC byte vectors in AccessUnitsTest and StreamSenderTest (VPS 40 01, SPS 42 01, PPS 44 01, IDR 26 01 or 28 01, CRA 2A 01, delta 02 01); `hevc` in HelloMessageTest; Accept empty, 01 and invalid (StreamSenderTest.decision expects a Boolean now)
-  - CI limit - no device or emulator in CI, so the HEVC encoder is never run there
-  - Device checks - stats show the codec in use; automatic and typed sizes, including one not a multiple of 8 (486x1080) and one taller than 2304; picture edges and taps there; colours against H.264; 60 fps; with audio (lip sync on the PC); keyframe request answered; rotation; still screen; control; PC that answers H.264; old app with new, both ways
+      - Keep - startForeground before getMediaProjection, built whole or not at all, shared zero, projection onStop ends the session
+  - Rewrite, UI
+    - ui/MainScreen.kt - video codec menu; HEVC disabled without an encoder; "Will send" and stats name the codec
+    - ui/MainActivity.kt, ui/MainViewModel.kt - HEVC availability for the current size and fps
+  - Edit - strings.xml; comments that say H.264 or IDR; README ("encodes H.264 and AAC"); CLAUDE.md Pipeline, Decisions, Files, Gotchas
+  - Keep - FrameCodec, FrameType, Frame, InputMessage, PairingCode, input/, AudioCodec, AudioConfig, AudioEncoder, Adts, PlaybackRecord, TlsConnector, PlainConnector, PcDiscovery, ReachablePcs, SenderCounters, VideoStats, SessionState, CaptureNotification, ProjectionConsent, Permissions, theme, manifest, Gradle, ci.yml
+  - Bitrate - EncoderConfig's 0.15 bit/pixel and 2-12 Mbit/s are H.264 figures; planned: same for HEVC (same traffic, better picture expected); option: lower per codec (then rewrite EncoderConfig; no protocol change)
+  - Verify first - a typed size the HEVC encoder refuses means H.264, seen only in the stats; PC decoder maximum 4096x2304
+  - Tests - existing H.264 cases stay, as the check on the rewrite
+    - HEVC vectors in AccessUnitsTest, StreamSenderTest - VPS `40 01`, SPS `42 01`, PPS `44 01`, IDR `26 01` or `28 01`, CRA `2A 01`, delta `02 01`
+    - HelloMessageTest - `hevc`; StreamSenderTest - Accept empty, `01`, invalid; its `decision` helper returns a codec instead of Boolean
+  - CI limit - no device or emulator: the HEVC encoder never runs there
+  - Device checks - codec in stats; automatic and typed sizes (486x1080, over 2304); edges and taps; colours; 60 fps; audio (lip sync on PC); keyframe request; rotation; still screen; control; PC answering H.264; old app with new, both ways
 
 ## Rules
 
