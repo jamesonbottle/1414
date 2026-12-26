@@ -40,7 +40,7 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
     - encode/NalUnits.kt - new; the codec is passed in, never guessed from the bytes: H.264 slice 0x41 reads as HEVC VPS (32) and 0x21 as a HEVC keyframe (16)
     - encode/HevcEncoderLookup.kt - new: the MediaCodecList query, returns the encoder name or null; kept out of unit-tested code (android.jar stubs throw); asked once per size and fps, not on every recomposition
     - protocol/HelloMessage.kt - `hevc` in the constructor, create and parse; toJson writes it only when true (`input` is always written, so do not copy that)
-    - App.kt - hello() decides the offer and keeps the encoder name for start; the size is fixed before the codec is known and the PC may answer H.264, so one size, fps and bitrate must serve both
+    - App.kt - hello() decides the offer and keeps the encoder name for start; the size is fixed before the codec is known and the PC may answer H.264, so one size and fps must serve both (bitrate is not in Hello)
     - encode/EncoderConfig.kt - 16-pixel automatic alignment and even typed sides were chosen for H.264; a size the HEVC encoder refuses means H.264, visible only in the stats
     - capture/Capture.kt, CaptureTicket.kt, ScreenCaptureService.kt, ScreenMirror.kt - carry codec and encoder name
     - net/StreamSender.kt - keep what Hello offered; awaitDecision ignores the Accept payload today: allow empty, or 01 only if offered; VideoQueue is built in the constructor, so rebuild that: default H.264 (tests send without Accept), set on the IO thread before capture starts the encoder thread
@@ -54,7 +54,15 @@ Receiver repo: github.com/jamesonbottle/1313. Wire spec: `docs/PROTOCOL.md` (ide
     - ui/MainActivity.kt, ui/MainViewModel.kt - give MainScreen the availability for the current size and fps
     - res/values/strings.xml - stats_no_encoder and stats_encoder say H.264; new video codec strings
     - docs/PROTOCOL.md (both copies) - frame table (Accept payload, Video), Hello JSON, Session flow step 3, Video format
-    - README.md; CLAUDE.md - Pipeline, Decisions, Files, Gotchas say H.264
+    - README.md - "encodes H.264 and AAC"
+    - CLAUDE.md - Pipeline, Decisions, Files, Gotchas say H.264 or IDR
+  - Also hardcoded - found by a whole-repo search for H.264, AVC, NAL types and IDR; adds to the Rewrite list
+    - net/VideoQueue.kt - `waitingForIdr` and the comments say "IDR"; use "keyframe" (HEVC keyframes include CRA)
+    - encode/ScreenEncoder.kt, AccessUnits.kt, EncoderConfig.kt - comments say H.264, or SPS and PPS without VPS
+    - encode/SettingsStore.kt - `CODEC = "audio_codec"` assumes one codec choice: rename to AUDIO_CODEC, keep the stored key, add "video_codec"
+    - encode/EncoderConfig.kt - BITS_PER_PIXEL 0.15 and the automatic 2-12 Mbit/s were chosen for H.264; kept, so HEVC sends as much data and should look better (check on device); for less traffic instead, pick the bitrate per codec (no protocol change; EncoderConfigTest and the "Will send" line follow)
+    - H.264 test bytes (0x67, 0x65, 0x41) in AccessUnitsTest and StreamSenderTest - stay as the H.264 cases, HEVC cases go beside them
+    - Numbers not tied to a codec - long side 1920, sides 144 to 4096, 1 to 50 Mbit/s, queues of 30 video and 16 audio frames, keyframe every 1 s
   - No change found - FrameCodec, FrameType, Frame, InputMessage, PairingCode, input/*, AudioCodec, AudioConfig, AudioEncoder, Adts, PlaybackRecord, CaptureNotification, ProjectionConsent, SenderCounters, VideoStats, SessionState, TlsConnector, PlainConnector, PcDiscovery, ReachablePcs, Permissions, AndroidManifest.xml, Gradle files, ci.yml
   - Size limits - Microsoft lists 48x48 to 4096x2304 for both the H.264 and the HEVC decoder on the PC; a video taller than 2304 (typed size) is unchecked for either
   - Tests - HEVC byte vectors in AccessUnitsTest and StreamSenderTest (VPS 40 01, SPS 42 01, PPS 44 01, IDR 26 01 or 28 01, CRA 2A 01, delta 02 01); `hevc` in HelloMessageTest; Accept empty, 01 and invalid (StreamSenderTest.decision expects a Boolean now)
